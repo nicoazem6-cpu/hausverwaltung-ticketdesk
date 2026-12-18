@@ -43,6 +43,7 @@ What this costs, honestly:
 - The mid-call `find-contractor` lookup and its `match_token` cannot be used in this flow. The contractor is assigned after the call by the same rules.
 - It needs `LLM_API_KEY` and `LLM_MODEL` (and `LLM_BASE_URL` for a provider other than xAI) on the server. Without them the page and the endpoint say so. The extraction was tested against a local stand-in for the provider, not against a real one.
 - Because the call costs money, the endpoint refuses to run on a public address without `TICKET_API_KEY`, the dashboard page without `DASHBOARD_PASSWORD`, and the app allows at most 30 extractions per 10 minutes.
+- Without any language model key the page also accepts ready-made ticket data as JSON in the same box (same field names as `POST /api/tickets`). Then nothing is extracted automatically: someone has to prepare that JSON by hand or with a chat assistant, and the review step stays. This is a manual fallback, not automation.
 - This is implemented in the Python app (`app.py`, `transkript.py`).
 
 Small repairs and emergencies go only to that contractor. Larger planned work also prepares quote requests for two more firms. Nothing is emailed. The office clicks "Freigeben" to mark a draft as sent.

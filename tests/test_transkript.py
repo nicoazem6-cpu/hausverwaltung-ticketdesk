@@ -271,6 +271,16 @@ class TestSeite(LLMBasis):
         self.assertIn("bitte prüfen", seite)
         self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0], 0)  # noch kein Ticket
 
+    def test_fertige_ticketdaten_brauchen_kein_sprachmodell(self):
+        with mock.patch.dict(os.environ, {"LLM_API_KEY": "", "LLM_MODEL": ""}):
+            app.HOST = "0.0.0.0"  # selbst auf einer oeffentlichen App ohne Passwort kostenlos erlaubt
+            st, seite = self.form("/gespraech/auslesen", {"transkript": json.dumps(GUTE_ANTWORT)})
+        self.assertEqual(st, 200)
+        self.assertIn("Angaben prüfen", seite)
+        self.assertIn("Ayse Demir", seite)
+        self.assertEqual(self.llm.anfragen, [])
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0], 0)
+
     def test_anlegen_aus_dem_formular(self):
         fid = self.firma("Wasser Wien", "Sanitär", "10", stamm=1)
         st, _ = self.form("/gespraech/anlegen", {

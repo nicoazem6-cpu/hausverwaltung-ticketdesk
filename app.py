@@ -1506,13 +1506,31 @@ Sie die Angaben und legen das Ticket an. Die Zuordnung zum Handwerker läuft wie
 <form method="post" action="/gespraech/auslesen" class="formular">
 <label>Transkript<textarea name="transkript" rows="16" required maxlength="{transkript.MAX_ZEICHEN}">{esc(text)}</textarea></label>
 <div class="aktionen"><button class="primaer">Auslesen</button></div></form>
+<p class="klein">Ohne Sprachmodell geht es auch: Statt des Transkripts fertige Ticketdaten als JSON einfügen
+(gleiche Feldnamen wie bei <code>POST /api/tickets</code>). Dann entfällt das Auslesen, die Prüfansicht bleibt.</p>
 <p class="klein">Das Transkript enthält personenbezogene Daten. Zum Auslesen wird es an den eingestellten
 Sprachmodell-Anbieter gesendet. Die App speichert es nicht.</p>"""
     h.html(layout(h, "Gespräch übernehmen", body, "gespraech"))
 
 
+def fertige_ticketdaten(text):
+    """Wer kein Sprachmodell hat, kann fertige Ticketdaten als JSON einfuegen (z. B. von Hand ausgewertet)."""
+    t = (text or "").strip()
+    if not t.startswith("{"):
+        return None
+    try:
+        d = json.loads(t)
+    except ValueError:
+        return None
+    return d if isinstance(d, dict) and ("adresse" in d or "kategorie" in d or "befund" in d) else None
+
+
 def post_gespraech_auslesen(h, db):
     text = h.form().get("transkript", "")
+    fertig = fertige_ticketdaten(text)
+    if fertig is not None:  # kein Sprachmodell noetig, kostet nichts
+        d, unsicher = felder_aus_modell(fertig, "")
+        return seite_gespraech(h, db, vorschau=(d, unsicher, []))
     sperre = auslesen_gesperrt()
     if sperre:
         return seite_gespraech(h, db, text, sperre)
