@@ -1,0 +1,27 @@
+# Render Blueprint: one web service plus a persistent disk for the SQLite file.
+# The persistent disk requires a paid instance type. Free instances lose their files on restart.
+services:
+  - type: web
+    name: hausverwaltung
+    runtime: python
+    plan: starter
+    buildCommand: "true"
+    startCommand: python3 app.py
+    healthCheckPath: /healthz
+    disk:
+      name: daten
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.3"
+      - key: HOST
+        value: 0.0.0.0
+      - key: DB_PATH
+        value: /var/data/hausverwaltung.db
+      - key: SEED_DEMO
+        value: "0"
+      - key: TICKET_API_KEY
+        generateValue: true
+      - key: DASHBOARD_PASSWORD
+        generateValue: true
