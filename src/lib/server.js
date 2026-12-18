@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { sql, withTx } from "./db.js";
 import { apiKeyOk, dashboardOk, published, sameOrigin } from "./auth.js";
 import {
-  ARTEN, STATI, GEWERKE, KEIN_GEWERK, KEIN_STAMM,
-  artVon, dringlichkeitVon, esc, firmaDeckt, gewerkVon, istNotfall, jetzt,
+  ARTEN, STATI, GEWERKE, KEIN_GEWERK, KEIN_STAMM, REAKTION,
+  artEffektiv, artVon, dringlichkeitVon, esc, firmaDeckt, gewerkErmitteln, gewerkVon, istNotfall, jetzt,
   mailBauen, reaktionszeitSatz, schluessel, ticketBezirk, validiereTicket, waehleStamm, zeitAnzeige,
 } from "./logic.js";
 
@@ -134,8 +134,9 @@ async function zuordnen(q, ticketId, base, matchToken = "", contractorId = null)
     await q("UPDATE tickets SET hinweis=$1 WHERE id=$2", [hinweis, ticketId]);
     return hinweis;
   }
-  let gew = t.gewerk || gewerkVon(t.kategorie) || gewerkVon(t.befund);
+  let gew = gewerkErmitteln(t.kategorie, t.gewerk);
   if (gew && gew !== t.gewerk) await q("UPDATE tickets SET gewerk=$1 WHERE id=$2", [gew, ticketId]);
+  const einsatz = artEffektiv(t.art, t.dringlichkeit);
   const tokens = ticketBezirk(t.adresse, t.bezirk);
   const firmen = await q("SELECT * FROM firmen ORDER BY id");
   const hinweise = [];
@@ -155,7 +156,7 @@ async function zuordnen(q, ticketId, base, matchToken = "", contractorId = null)
       await q("UPDATE tickets SET hinweis=$1 WHERE id=$2", [hinweis, ticketId]);
       return hinweis;
     }
-    const [wahl, extra, liste] = waehleStamm(firmen, gew, tokens, istNotfall(t));
+    const [wahl, extra, liste] = waehleStamm(firmen, gew, tokens, einsatz === "notfall");
     gewaehlt = wahl;
     passend = liste;
     hinweise.push(...extra);
@@ -163,14 +164,14 @@ async function zuordnen(q, ticketId, base, matchToken = "", contractorId = null)
 
   if (gewaehlt) {
     await q("UPDATE tickets SET firma_id=$1, informiert=$2 WHERE id=$3", [gewaehlt.id, informiert, ticketId]);
-    if ((t.art === "notfall" || t.art === "kleinreparatur") && !Number(t.bereits_geloest)) {
+    if ((einsatz === "notfall" || einsatz === "kleinreparatur") && !Number(t.bereits_geloest)) {
       await q("UPDATE tickets SET status='Firma beauftragt' WHERE id=$1", [ticketId]);
     }
   }
   if (Number(t.bereits_geloest) && informiert) {
     hinweise.unshift("Als bereits gelöst gemeldet. Die im Gespräch genannte Firma ist vermerkt.");
   }
-  if (t.art === "groessere_arbeit" && !Number(t.bereits_geloest)) {
+  if (einsatz === "groessere_arbeit" && !Number(t.bereits_geloest)) {
     const aktuell = await one(q, "SELECT * FROM tickets WHERE id=$1", [ticketId]);
     let kand = passend.filter((f) => !gewaehlt || f.id !== gewaehlt.id);
     kand.sort((a, b) => Number(!firmaDeckt(a, tokens)) - Number(!firmaDeckt(b, tokens)) || a.id - b.id);
@@ -187,7 +188,7 @@ async function zuordnen(q, ticketId, base, matchToken = "", contractorId = null)
 }
 
 async function createTicket(q, c, base, erstellt = null) {
-  const gew = c.gewerk || gewerkVon(c.kategorie) || gewerkVon(c.befund) || "";
+  const gew = gewerkErmitteln(c.kategorie, c.gewerk);
   const rows = await q(
     `INSERT INTO tickets (token, erstellt, adresse, top, name, telefon, sprache, kategorie,
       gewerk, bezirk, art, dringlichkeit, befund, geraet, fehlercode, pruefpunkte, fotos,
@@ -274,23 +275,35 @@ async function findContractor(q, d) {
   const art = artVon(d.art);
   if (!art) fehler.push("art fehlt oder ist ungültig (erlaubt: kleinreparatur, notfall, groessere_arbeit).");
   if (fehler.length) return [null, fehler];
-  const gew = gewerkVon(kategorie);
+  const gew = gewerkErmitteln(kategorie, String(d.gewerk || "").trim().slice(0, 100));
   const tokens = ticketBezirk(adresse, String(d.bezirk || "").trim().slice(0, 100));
   const bezirkText = [...tokens].sort((a, b) => Number(a) - Number(b)).join(", ");
-  if (!gew) return [{ found: false, gewerk: null, bezirk: bezirkText, satz: KEIN_GEWERK }, []];
+  if (!gew) {
+    return [{ found: false, gefunden: false, firma: null, gewerk: null, bezirk: bezirkText,
+      rueckmeldung: null, satz: KEIN_GEWERK, hinweis: KEIN_GEWERK }, []];
+  }
   const firmen = await q("SELECT * FROM firmen ORDER BY id");
-  const [gewaehlt, hinweise] = waehleStamm(firmen, gew, tokens, art === "notfall" || dring === "Notfall");
-  if (!gewaehlt) return [{ found: false, gewerk: gew, bezirk: bezirkText, satz: KEIN_STAMM }, []];
+  const einsatz = artEffektiv(art, dring);
+  const [gewaehlt, hinweise] = waehleStamm(firmen, gew, tokens, einsatz === "notfall");
+  if (!gewaehlt) {
+    const grund = hinweise.length ? hinweise.join(" ") : KEIN_STAMM;
+    return [{ found: false, gefunden: false, firma: null, gewerk: gew, bezirk: bezirkText,
+      rueckmeldung: null, satz: KEIN_STAMM, hinweis: grund }, []];
+  }
   const match = token(18);
   await q("INSERT INTO contractor_matches (token, firma_id, erstellt) VALUES ($1,$2,$3)", [match, gewaehlt.id, jetzt()]);
   const satz = reaktionszeitSatz(dring, gewaehlt.name);
-  const out = {
-    found: true, contractor_id: gewaehlt.id, match_token: match, name: gewaehlt.name,
-    telefon: gewaehlt.telefon, notdienst: Boolean(Number(gewaehlt.notdienst)), gewerk: gew,
-    bezirk: bezirkText, reaktionszeit: satz, satz,
-  };
-  if (hinweise.length) out.hinweis = hinweise.join(" ");
-  return [out, []];
+  let hinweis = hinweise.join(" ");
+  if (einsatz === "groessere_arbeit") {
+    hinweis = (hinweis ? hinweis + " " : "") + "Größere Arbeit: Zusätzlich werden zwei weitere Firmen um ein Angebot gebeten. Versendet wird erst nach Freigabe durch die Hausverwaltung.";
+  }
+  const notdienst = Boolean(Number(gewaehlt.notdienst));
+  return [{
+    found: true, gefunden: true, contractor_id: gewaehlt.id, match_token: match,
+    name: gewaehlt.name, telefon: gewaehlt.telefon, notdienst, gewerk: gew, bezirk: bezirkText,
+    firma: { name: gewaehlt.name, telefon: gewaehlt.telefon, notdienst },
+    reaktionszeit: satz, satz, rueckmeldung: REAKTION[dring], hinweis,
+  }, []];
 }
 
 function parseCsv(bytes) {

@@ -104,11 +104,13 @@ Placeholder for the submission. A recording of a real Mazed call, at most two mi
 
 `POST /api/find-contractor` with JSON `kategorie`, `adresse`, `dringlichkeit`, `art`. Header `X-API-Key`.
 
-When a contractor exists the JSON contains `name`, `telefon`, `notdienst`, `reaktionszeit`, `match_token` and `contractor_id`. The sentence is: emergency "innerhalb von 2 Stunden", urgent "heute", normal "innerhalb von 2 Werktagen". Emergencies prefer a firm with on-call service. A Vienna postcode such as 1100 is the 10th district, and so is an address that starts with "10.,".
+When a contractor exists the JSON contains `name`, `telefon`, `notdienst`, `reaktionszeit` (a full sentence), `match_token` and `contractor_id`. The same answer also has `gefunden`, `firma` and `rueckmeldung` (the short phrase: "innerhalb von 2 Stunden", "heute", or "innerhalb von 2 Werktagen"). Emergencies prefer a firm with on-call service. An emergency (`dringlichkeit` Notfall) goes only to that firm, even if `art` says a larger job. A Vienna postcode such as 1100 is the 10th district, and so is an address that starts with "10.,".
 
-When nobody matches, `found` is false and `satz` is the sentence to say. The app does not invent a firm.
+When nobody matches, `found` and `gefunden` are false and `satz` is the sentence to say. The app does not invent a firm.
 
-`POST /api/tickets` takes the fields in `mazed/tool-create-ticket.json`. Pass `match_token` (or `contractor_id`) from the lookup so that firm is assigned and shown as "informiert". Required by the API: `adresse` and `art`.
+`POST /api/tickets` takes the fields in `mazed/tool-create-ticket.json`. Pass `match_token` (or `contractor_id`) from the lookup so that firm is assigned and shown as "informiert". The same inputs without the token still pick the same firm. Required by the API: `adresse` and `art`.
+
+`render.yaml` is a free Render setup (Frankfurt) for anyone who wants that host. It has no disk, so the database there is empty after a restart. The hackathon copy is the Grok Build app above, which keeps its data.
 
 ## Known limits
 

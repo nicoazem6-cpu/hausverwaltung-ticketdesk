@@ -190,6 +190,16 @@ def ist_notfall(t):
     return t["art"] == "notfall" or t["dringlichkeit"] == "Notfall"
 
 
+def art_effektiv(art, dringlichkeit):
+    """Im Mazed-Schema steckt der Notfall in der Dringlichkeit. Dann kein Angebotsvergleich."""
+    return "notfall" if dringlichkeit == "Notfall" else art
+
+
+def gewerk_ermitteln(kategorie, gewerk=""):
+    """Nur Kategorie oder ein gesetztes Gewerk. Der Befund darf die Zuordnung nicht verschieben."""
+    return (gewerk or "").strip() or gewerk_von(kategorie) or ""
+
+
 REAKTION = {
     "Notfall": "innerhalb von 2 Stunden",
     "dringend": "heute",
@@ -406,9 +416,13 @@ def waehle_stamm(firmen, gewerk, tokens, notfall):
         if stufe1:
             gewaehlt = stufe1[0]
     if not gewaehlt:
-        if not tokens:
-            hinweise.append("Kein Bezirk bzw. keine PLZ erkannt.")
-        hinweise.append(f"Kein passender Stammhandwerker für {gewerk} gefunden. Bitte manuell zuweisen.")
+        bz = ", ".join(sorted(tokens, key=int)) or "unbekannt"
+        if notfall:
+            hinweise.append(f"Kein Stammhandwerker mit Notdienst für {gewerk} hinterlegt.")
+        else:
+            if not tokens:
+                hinweise.append("Kein Bezirk bzw. keine PLZ erkannt.")
+            hinweise.append(f"Kein passender Stammhandwerker für {gewerk} im Bezirk {bz} gefunden. Bitte manuell zuweisen.")
     return gewaehlt, hinweise, passend
 
 
@@ -452,7 +466,7 @@ def zuordnen(db, ticket_id, base, match_token="", contractor_id=None):
         db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
         return hinweis
 
-    gew = t["gewerk"] or gewerk_von(t["kategorie"]) or gewerk_von(t["befund"])
+    gew = gewerk_ermitteln(t["kategorie"], t["gewerk"])
     if gew and gew != t["gewerk"]:
         db.execute("UPDATE tickets SET gewerk=? WHERE id=?", (gew, ticket_id))
     tokens = ticket_bezirk(t["adresse"], t["bezirk"])
@@ -461,6 +475,7 @@ def zuordnen(db, ticket_id, base, match_token="", contractor_id=None):
     gewaehlt = None
     informiert = 0
     passend = []
+    einsatz = art_effektiv(t["art"], t["dringlichkeit"])
 
     if feste_id:
         row = db.execute("SELECT * FROM firmen WHERE id=?", (feste_id,)).fetchone()
@@ -474,7 +489,7 @@ def zuordnen(db, ticket_id, base, match_token="", contractor_id=None):
             hinweis = "Gewerk nicht erkannt. Bitte Firma manuell zuweisen."
             db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
             return hinweis
-        gewaehlt, extra, passend = waehle_stamm(firmen, gew, tokens, ist_notfall(t))
+        gewaehlt, extra, passend = waehle_stamm(firmen, gew, tokens, einsatz == "notfall")
         hinweise.extend(extra)
     elif gew:
         passend = [f for f in firmen if gewerk_von(f["gewerk"]) == gew]
@@ -482,13 +497,13 @@ def zuordnen(db, ticket_id, base, match_token="", contractor_id=None):
     if gewaehlt:
         db.execute("UPDATE tickets SET firma_id=?, informiert=? WHERE id=?",
                    (gewaehlt["id"], informiert, ticket_id))
-        if t["art"] in ("notfall", "kleinreparatur") and not t["bereits_geloest"]:
+        if einsatz in ("notfall", "kleinreparatur") and not t["bereits_geloest"]:
             db.execute("UPDATE tickets SET status='Firma beauftragt' WHERE id=?", (ticket_id,))
 
     if t["bereits_geloest"] and informiert:
         hinweise.insert(0, "Als bereits gelöst gemeldet. Die im Gespräch genannte Firma ist vermerkt.")
 
-    if t["art"] == "groessere_arbeit" and not t["bereits_geloest"]:
+    if einsatz == "groessere_arbeit" and not t["bereits_geloest"]:
         t = db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
         kand = [f for f in passend if not gewaehlt or f["id"] != gewaehlt["id"]]
         kand.sort(key=lambda f: (not firma_deckt_bezirk(f, tokens), f["id"]))
@@ -507,7 +522,7 @@ def zuordnen(db, ticket_id, base, match_token="", contractor_id=None):
 
 
 def ticket_anlegen(db, c, base, erstellt=None):
-    gew = c["gewerk"] or gewerk_von(c["kategorie"]) or gewerk_von(c["befund"]) or ""
+    gew = gewerk_ermitteln(c["kategorie"], c.get("gewerk"))
     cur = db.execute(
         """INSERT INTO tickets (token, erstellt, adresse, top, name, telefon, sprache, kategorie,
            gewerk, bezirk, art, dringlichkeit, befund, geraet, fehlercode, pruefpunkte, fotos,
@@ -1181,34 +1196,44 @@ def find_contractor(db, d):
         fehler.append("art fehlt oder ist ungültig (erlaubt: kleinreparatur, notfall, groessere_arbeit).")
     if fehler:
         return None, fehler
-    gew = gewerk_von(kategorie)
+    gew = gewerk_ermitteln(kategorie, _s(d.get("gewerk"), 100))
     tokens = ticket_bezirk(adresse, _s(d.get("bezirk"), 100))
     bezirk_text = ", ".join(sorted(tokens, key=int)) if tokens else ""
     if not gew:
-        return {"found": False, "gewerk": None, "bezirk": bezirk_text, "satz": KEIN_GEWERK}, []
+        return {"found": False, "gefunden": False, "firma": None, "gewerk": None, "bezirk": bezirk_text,
+                "rueckmeldung": None, "satz": KEIN_GEWERK, "hinweis": KEIN_GEWERK}, []
     firmen = db.execute("SELECT * FROM firmen ORDER BY id").fetchall()
-    gewaehlt, hinweise, _ = waehle_stamm(firmen, gew, tokens, art == "notfall" or dring == "Notfall")
+    einsatz = art_effektiv(art, dring)
+    gewaehlt, hinweise, _ = waehle_stamm(firmen, gew, tokens, einsatz == "notfall")
     if not gewaehlt:
-        return {"found": False, "gewerk": gew, "bezirk": bezirk_text, "satz": KEIN_STAMM}, []
+        grund = " ".join(hinweise) if hinweise else KEIN_STAMM
+        return {"found": False, "gefunden": False, "firma": None, "gewerk": gew, "bezirk": bezirk_text,
+                "rueckmeldung": None, "satz": KEIN_STAMM, "hinweis": grund}, []
     token = secrets.token_urlsafe(18)
     db.execute("INSERT INTO contractor_matches (token, firma_id, erstellt) VALUES (?,?,?)",
                (token, gewaehlt["id"], jetzt()))
     satz = reaktionszeit_satz(dring, gewaehlt["name"])
-    out = {
+    hinweis = " ".join(hinweise)
+    if einsatz == "groessere_arbeit":
+        hinweis = (hinweis + " " if hinweis else "") + (
+            "Größere Arbeit: Zusätzlich werden zwei weitere Firmen um ein Angebot gebeten. "
+            "Versendet wird erst nach Freigabe durch die Hausverwaltung.")
+    return {
         "found": True,
+        "gefunden": True,
         "contractor_id": gewaehlt["id"],
         "match_token": token,
         "name": gewaehlt["name"],
         "telefon": gewaehlt["telefon"],
         "notdienst": bool(gewaehlt["notdienst"]),
+        "firma": {"name": gewaehlt["name"], "telefon": gewaehlt["telefon"], "notdienst": bool(gewaehlt["notdienst"])},
         "gewerk": gew,
         "bezirk": bezirk_text,
         "reaktionszeit": satz,
         "satz": satz,
-    }
-    if hinweise:
-        out["hinweis"] = " ".join(hinweise)
-    return out, []
+        "rueckmeldung": REAKTION[dring],
+        "hinweis": hinweis,
+    }, []
 
 
 def api_ticket_anlegen(h, db):

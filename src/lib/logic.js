@@ -93,6 +93,14 @@ export function istNotfall(t) {
   return t.art === "notfall" || t.dringlichkeit === "Notfall";
 }
 
+export function artEffektiv(art, dringlichkeit) {
+  return dringlichkeit === "Notfall" ? "notfall" : art;
+}
+
+export function gewerkErmitteln(kategorie, gewerk = "") {
+  return String(gewerk || "").trim() || gewerkVon(kategorie) || "";
+}
+
 export function reaktionszeitSatz(dringlichkeit, name) {
   return `Der Stammhandwerker ${name} meldet sich ${REAKTION[dringlichkeit] || REAKTION.normal}.`;
 }
@@ -223,8 +231,12 @@ export function waehleStamm(firmen, gewerk, tokens, notfall) {
     if (stufe1.length) gewaehlt = stufe1[0];
   }
   if (!gewaehlt) {
-    if (!tokens.size) hinweise.push("Kein Bezirk bzw. keine PLZ erkannt.");
-    hinweise.push(`Kein passender Stammhandwerker für ${gewerk} gefunden. Bitte manuell zuweisen.`);
+    const bz = [...tokens].sort((a, b) => Number(a) - Number(b)).join(", ") || "unbekannt";
+    if (notfall) hinweise.push(`Kein Stammhandwerker mit Notdienst für ${gewerk} hinterlegt.`);
+    else {
+      if (!tokens.size) hinweise.push("Kein Bezirk bzw. keine PLZ erkannt.");
+      hinweise.push(`Kein passender Stammhandwerker für ${gewerk} im Bezirk ${bz} gefunden. Bitte manuell zuweisen.`);
+    }
   }
   return [gewaehlt, hinweise, passend];
 }
