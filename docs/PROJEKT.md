@@ -190,3 +190,9 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - Hosting-Vorschlag: Render mit persistenter Disk für SQLite (`render.yaml`). Die Disk erfordert einen bezahlten Tarif, kostenlose Instanzen verlieren Daten.
 - Fehlt in der Zuordnung: Die Stammhandwerker-Firma wird nicht benachrichtigt (nur Status), E-Mails werden nie echt versendet.
 - Quellen für `build-knowledge`: Vaillant und Viessmann per Websuche gefunden, aber nicht abgerufen. Für Junkers wurde keine offizielle Fehlerliste gefunden, die URL muss in `mazed/knowledge-sources.txt` ergänzt werden.
+
+18.12.2026, Deployment-Vorbereitung:
+- Neues Abgabe-Repo: `nicoazem6-cpu/hausverwaltung-ticketdesk` (privat, Branch main). Das alte Repo `made-by-flwrd` ist nicht mehr maßgeblich.
+- Hosting: Render, Region Frankfurt (EU, wegen Mieterdaten), bezahlter Tarif mit Disk für SQLite. Anleitung in `docs/DEPLOY-RENDER.md`. Das Deployment ist noch nicht durchgeführt.
+- Online sind die Beispieldaten abgeschaltet (`SEED_DEMO=0`). Firmen müssen von Hand oder per CSV angelegt werden, sonst bleiben Tickets ohne Zuordnung.
+
