@@ -202,5 +202,10 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 
 18.12.2026, Entscheidung zum Hosting:
 - Nico will nichts zahlen. Render (bezahlt) ist daher vorerst nicht im Einsatz. Die App wird lokal gestartet und per kostenlosem Tunnel (z. B. Cloudflare Quick Tunnel) für Mazed erreichbar gemacht. Nachteil: Die Adresse ändert sich bei jedem Neustart des Tunnels, der Rechner muss laufen. Details im Chat vom 18.12., Abschnitt "Ohne Render".
-- Offen: Repo auf öffentlich stellen, Pitch-Video (max. 2 Minuten) oder Live-Demo festlegen, Dateien `mazed/agent-prompt.md` und `mazed/tool-create-ticket.json` anlegen.
+- Offen: Repo auf öffentlich stellen, Pitch-Video (max. 2 Minuten) oder Live-Demo festlegen.
+
+18.12.2026, Mazed-Dateien:
+- `mazed/agent-prompt.md` (Wortlaut aus 9.1, maschinell übernommen) und `mazed/tool-create-ticket.json` (Schema aus 9.2 plus Webhook-Ziel) liegen im Repo. Das genaue Importformat von Mazed war unbekannt, deshalb ist es normales JSON Schema. Mateo muss prüfen, ob Mazed es so annimmt.
+- Im Schema sind Pflicht: adresse, kategorie, dringlichkeit, art, befund, bereits_geloest, zusammenfassung_deutsch. Die API selbst verlangt nur adresse und art. Ein Test stellt sicher, dass alle Enum-Werte des Schemas von der API verstanden werden.
+- Bekannt: Der Prompt sagt dem Agenten nichts über Datenschutz-Zustimmung zu Beginn des Calls (siehe Abschnitt 10). Das wurde nicht geändert, weil der Wortlaut von Nico und Mateo stammt.
 

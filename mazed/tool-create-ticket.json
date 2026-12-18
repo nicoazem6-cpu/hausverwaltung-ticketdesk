@@ -1,0 +1,130 @@
+{
+  "name": "create_ticket",
+  "description": "Legt am Ende des Calls ein Schadensticket in der Hausverwaltungs-App an. Einmal pro Call aufrufen, nachdem der Mieter die Zusammenfassung gehört hat. Wenn etwas nicht erkennbar war, den Prüfpunkt mit Status 'nicht erkennbar' melden, nie raten.",
+  "webhook": {
+    "method": "POST",
+    "url": "https://<APP-ADRESSE>/api/tickets",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-API-Key": "<Wert von TICKET_API_KEY, wird nur in Mazed eingetragen, nie im Repo>"
+    }
+  },
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "adresse": {
+        "type": "string",
+        "description": "Straße und Hausnummer, möglichst mit PLZ, z. B. 'Beispielgasse 3, 1030 Wien'. Die PLZ bestimmt den Bezirk für die Zuordnung."
+      },
+      "stiege": {
+        "type": "string",
+        "description": "Stiege, falls vorhanden"
+      },
+      "top": {
+        "type": "string",
+        "description": "Top-Nummer"
+      },
+      "name": {
+        "type": "string",
+        "description": "Name des Mieters"
+      },
+      "telefon": {
+        "type": "string",
+        "description": "Telefonnummer des Mieters"
+      },
+      "sprache": {
+        "type": "string",
+        "description": "Sprache des Mieters, z. B. Deutsch, Türkisch, Arabisch"
+      },
+      "kategorie": {
+        "type": "string",
+        "enum": [
+          "Heizung",
+          "Wasser",
+          "Strom",
+          "Fenster/Türen",
+          "Sonstiges"
+        ],
+        "description": "Heizung und Wasser gehen an Sanitär, Strom an Elektro, Fenster/Türen an Tischler. Sonstiges wird nicht automatisch zugeordnet."
+      },
+      "dringlichkeit": {
+        "type": "string",
+        "enum": [
+          "Notfall",
+          "dringend",
+          "normal"
+        ]
+      },
+      "art": {
+        "type": "string",
+        "enum": [
+          "Kleinreparatur",
+          "größere Arbeit"
+        ],
+        "description": "Entscheidet die Zuordnung. Notfälle und Kleinreparaturen gehen an den Stammhandwerker. Größere, planbare Arbeiten zusätzlich an zwei weitere Firmen mit Angebotsanfrage."
+      },
+      "geraet": {
+        "type": "string",
+        "description": "Marke und Modell des Geräts, falls relevant"
+      },
+      "fehlercode": {
+        "type": "string",
+        "description": "Fehlercode vom Display, falls vorhanden"
+      },
+      "befund": {
+        "type": "string",
+        "description": "Was festgestellt wurde, auf Deutsch, nur Beobachtetes"
+      },
+      "pruefpunkte": {
+        "type": "array",
+        "description": "Jeder geprüfte Punkt mit Status und Screenshot",
+        "items": {
+          "type": "object",
+          "properties": {
+            "punkt": {
+              "type": "string",
+              "description": "Was geprüft wurde"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "in Ordnung",
+                "auffällig",
+                "nicht erkennbar"
+              ]
+            },
+            "foto_url": {
+              "type": "string",
+              "description": "URL des Screenshots zu diesem Prüfpunkt, leer lassen wenn keiner existiert"
+            }
+          },
+          "required": [
+            "punkt",
+            "status"
+          ]
+        }
+      },
+      "bereits_geloest": {
+        "type": "string",
+        "enum": [
+          "ja",
+          "nein"
+        ],
+        "description": "ja, wenn das Problem im Call gelöst wurde"
+      },
+      "zusammenfassung_deutsch": {
+        "type": "string",
+        "description": "Kurze Zusammenfassung auf Deutsch, unabhängig von der Sprache des Mieters"
+      }
+    },
+    "required": [
+      "adresse",
+      "kategorie",
+      "dringlichkeit",
+      "art",
+      "befund",
+      "bereits_geloest",
+      "zusammenfassung_deutsch"
+    ]
+  }
+}
