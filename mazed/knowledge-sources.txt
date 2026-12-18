@@ -1,0 +1,8 @@
+# One source per line: Manufacturer | URL
+# Lines starting with # are ignored.
+# Found by web search, NOT yet fetched or checked. Open each URL once in a browser before relying on it.
+Vaillant | https://www.vaillant.com/en/advice/help-center/boiler-fault-codes/
+Vaillant | https://www.vaillant.com/en/advice/help-center/f28-fault-code/
+Viessmann | https://www.viessmann.de/de/wissen/wartung-und-reparatur/fehlercodes.html
+# Junkers: no official fault code list found. Paste a Junkers or Bosch Homecomfort page here, e.g.:
+# Junkers | https://example.invalid/replace-with-real-junkers-page
