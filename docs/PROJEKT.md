@@ -267,3 +267,11 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - Die Antwort von find-contractor enthält sowohl den Satz und das match_token (damit das Ticket „informiert“ wird) als auch gefunden, firma und rueckmeldung.
 - Render Free bleibt als Alternative in `render.yaml` beschrieben. Die Abgabe selbst läuft über Grok Build mit Postgres.
 
+18.12.2026, Entscheidung: Tickets entstehen aus dem Transkript:
+- Mazeds API-Block kann die vom Agenten erfassten Felder nicht an unsere API übergeben. Deshalb: Seite "Gespräch übernehmen" (Transkript einfügen, Sprachmodell füllt die Felder, Prüfansicht, Ticket anlegen) und Endpunkt POST /api/tickets/from-transcript.
+- Unsichere Felder werden als "bitte prüfen" markiert. Ungültige Werte fallen auf sichere Standards (Sonstiges, normal, Kleinreparatur) und werden markiert. Per Endpunkt angelegte Tickets zeigen "Bitte prüfen" im Dashboard, bis jemand bestätigt.
+- Konfiguration über LLM_API_KEY, LLM_MODEL, LLM_BASE_URL (OpenAI-kompatibel, Standard api.x.ai). Nur in der Umgebung, nie im Repo.
+- Datenschutz: Das Transkript geht an den Sprachmodell-Anbieter. Es wird nicht gespeichert und nicht protokolliert.
+- Schutz vor Kostenmissbrauch: Endpunkt nur mit TICKET_API_KEY, Seite nur mit DASHBOARD_PASSWORD, wenn die App öffentlich läuft. Höchstens 30 Auslesungen je 10 Minuten.
+- find_contractor und match_token lassen sich in diesem Ablauf nicht nutzen. Die Firma wird nach dem Call nach denselben Regeln zugeordnet.
+- Nur gegen einen lokalen Ersatz des Anbieters getestet, nicht gegen einen echten.

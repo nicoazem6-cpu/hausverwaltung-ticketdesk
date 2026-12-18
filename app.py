@@ -29,6 +29,7 @@ except Exception:  # pragma: no cover
 
 import envfile
 envfile.load()
+import transkript
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEMO_DIR = os.path.join(BASE_DIR, "demo")
@@ -97,7 +98,9 @@ CREATE TABLE IF NOT EXISTS tickets (
   firma_id INTEGER REFERENCES firmen(id),
   status TEXT NOT NULL DEFAULT 'neu',
   hinweis TEXT NOT NULL DEFAULT '',
-  informiert INTEGER NOT NULL DEFAULT 0
+  informiert INTEGER NOT NULL DEFAULT 0,
+  pruefen TEXT NOT NULL DEFAULT '',
+  quelle TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS contractor_matches (
   token TEXT PRIMARY KEY,
@@ -534,13 +537,13 @@ def ticket_anlegen(db, c, base, erstellt=None):
     cur = db.execute(
         """INSERT INTO tickets (token, erstellt, adresse, top, name, telefon, sprache, kategorie,
            gewerk, bezirk, art, dringlichkeit, befund, geraet, fehlercode, pruefpunkte, fotos,
-           bereits_geloest, zusammenfassung)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           bereits_geloest, zusammenfassung, pruefen, quelle)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (secrets.token_urlsafe(12), erstellt or jetzt(), c["adresse"], c["top"], c["name"],
          c["telefon"], c["sprache"], c["kategorie"], gew, c["bezirk"], c["art"], c["dringlichkeit"],
          c["befund"], c["geraet"], c["fehlercode"], json.dumps(c["pruefpunkte"], ensure_ascii=False),
          json.dumps(c["fotos"], ensure_ascii=False), 1 if c["bereits_geloest"] else 0,
-         c["zusammenfassung"]))
+         c["zusammenfassung"], c.get("pruefen", ""), c.get("quelle", "")))
     tid = cur.lastrowid
     zuordnen(db, tid, base, c.get("match_token") or "", c.get("contractor_id"))
     return tid
@@ -636,7 +639,7 @@ def layout(h, titel, inhalt, aktiv=""):
 <body>
 <header class="kopf"><div class="breit">
 <a class="marke" href="/">Hausverwaltung</a>
-<nav>{nav("/", "Tickets", "tickets")}{nav("/firmen", "Firmen", "firmen")}{nav("/firmen/import", "CSV-Import", "import")}</nav>
+<nav>{nav("/", "Tickets", "tickets")}{nav("/gespraech", "Gespräch übernehmen", "gespraech")}{nav("/firmen", "Firmen", "firmen")}{nav("/firmen/import", "CSV-Import", "import")}</nav>
 </div></header>
 <main class="breit">{flash}{inhalt}</main>
 </body></html>"""
@@ -680,6 +683,8 @@ def seite_dashboard(h, db):
         if r["status"] != "erledigt":
             if r["bereits_geloest"]:
                 hin.append("Als bereits gelöst gemeldet, bitte prüfen")
+            if r["pruefen"]:
+                hin.append("Bitte prüfen: " + r["pruefen"])
             if r["firma_id"] is None:
                 hin.append("Keine Firma zugewiesen")
             if r["offen"]:
@@ -749,6 +754,12 @@ def seite_ticket(h, db, tid):
     else:
         firma_block = '<p class="klein">Noch keine Firma zugewiesen.</p>'
     hinweis_block = f'<div class="warnung">{esc(t["hinweis"])}</div>' if t["hinweis"] else ""
+    if t["pruefen"]:
+        hinweis_block = (
+            f'<div class="warnung"><strong>Bitte prüfen:</strong> {esc(t["pruefen"])}. '
+            f'Diese Angaben hat das Sprachmodell nicht sicher aus dem Gespräch erkannt.'
+            f'<form method="post" action="/ticket/{tid}/geprueft" class="inline"> '
+            f'<button>Als geprüft markieren</button></form></div>') + hinweis_block
     opts = '<option value="">keine Firma</option>' + "".join(
         f'<option value="{f["id"]}"{" selected" if f["id"] == t["firma_id"] else ""}>'
         f'{esc(f["name"])} ({esc(f["gewerk"])}{", Stamm" if f["stamm"] else ""})</option>' for f in firmen)
@@ -788,7 +799,7 @@ def seite_ticket(h, db, tid):
 
     body = f"""<p class="zurueck"><a href="/">Zurück zur Ticketliste</a></p>
 <h1>Ticket #{t['id']} {dring_badge(t['dringlichkeit'])} {status_badge(t['status'])}</h1>
-<p class="klein">Art: {esc(ARTEN.get(t['art'], t['art']))}</p>
+<p class="klein">Art: {esc(ARTEN.get(t['art'], t['art']))}{(' | Quelle: ' + esc(t['quelle'])) if t['quelle'] else ''}</p>
 {hinweis_block}
 <div class="zwei">
 <section><h2>Meldung</h2>
@@ -1244,6 +1255,15 @@ def find_contractor(db, d):
     }, []
 
 
+def ticket_antwort(h, db, tid):
+    t = db.execute("SELECT t.*, f.name AS firma_name FROM tickets t LEFT JOIN firmen f ON f.id=t.firma_id "
+                   "WHERE t.id=?", (tid,)).fetchone()
+    n = db.execute("SELECT COUNT(*) FROM anfragen WHERE ticket_id=?", (tid,)).fetchone()[0]
+    return {"id": tid, "status": t["status"], "zugewiesene_firma": t["firma_name"],
+            "informiert": bool(t["informiert"]), "anfrage_entwuerfe": n, "hinweis": t["hinweis"],
+            "statusseite": f"{h.base()}/status/{t['token']}"}
+
+
 def api_ticket_anlegen(h, db):
     d, marker = api_json_body(h)
     if marker:
@@ -1253,12 +1273,40 @@ def api_ticket_anlegen(h, db):
         return h.json({"fehler": fehler}, 422)
     with db:
         tid = ticket_anlegen(db, c, h.base())
-    t = db.execute("SELECT t.*, f.name AS firma_name FROM tickets t LEFT JOIN firmen f ON f.id=t.firma_id "
-                   "WHERE t.id=?", (tid,)).fetchone()
-    n = db.execute("SELECT COUNT(*) FROM anfragen WHERE ticket_id=?", (tid,)).fetchone()[0]
-    h.json({"id": tid, "status": t["status"], "zugewiesene_firma": t["firma_name"],
-            "informiert": bool(t["informiert"]), "anfrage_entwuerfe": n, "hinweis": t["hinweis"],
-            "statusseite": f"{h.base()}/status/{t['token']}"}, 201)
+    h.json(ticket_antwort(h, db, tid), 201)
+
+
+def api_ticket_aus_transkript(h, db):
+    """POST /api/tickets/from-transcript: Body mit dem Transkript, das Sprachmodell fuellt die Felder."""
+    # Der Aufruf kostet Guthaben beim Sprachmodell, deshalb nie ganz offen auf einer oeffentlichen App.
+    if API_KEY:
+        if not api_schluessel_ok(h):
+            return api_auth_antwort(h, [{"fehler": "auth"}])
+    elif HOST not in LOKALE_HOSTS:
+        return h.json({"fehler": ["Dieser Endpunkt ruft ein Sprachmodell auf und braucht deshalb einen "
+                                  "gesetzten TICKET_API_KEY."]}, 401)
+    if int(h.headers.get("Content-Length") or 0) > 1024 * 1024:
+        return api_auth_antwort(h, ["zu_gross"])
+    text = transkript_aus_body(h.body(1024 * 1024))
+    if not text:
+        return h.json({"fehler": ["transkript fehlt oder ist leer."]}, 422)
+    try:
+        roh = transkript.auslesen(text)
+    except transkript.LLMFehler as e:
+        return h.json({"fehler": [str(e)]}, e.status)
+    d, unsicher = felder_aus_modell(roh, text)
+    if not d["adresse"]:
+        d["adresse"] = FEHLENDE_ADRESSE
+    c, fehler = validiere_ticket(d)
+    if fehler:
+        return h.json({"fehler": fehler}, 422)
+    c["pruefen"] = ", ".join(FELD_LABEL[f] for f in unsicher)
+    c["quelle"] = QUELLE_TRANSKRIPT
+    with db:
+        tid = ticket_anlegen(db, c, h.base())
+    antwort = ticket_antwort(h, db, tid)
+    antwort["bitte_pruefen"] = unsicher
+    h.json(antwort, 201)
 
 
 def api_find_contractor(h, db):
@@ -1272,6 +1320,234 @@ def api_find_contractor(h, db):
     h.json(out, 200)
 
 
+# ---------------------------------------------------------------- Gespraech uebernehmen (Transkript)
+
+KATEGORIEN = ["Heizung", "Wasser", "Strom", "Fenster/Türen", "Sonstiges"]
+FEHLENDE_ADRESSE = "Adresse fehlt, bitte prüfen"
+QUELLE_TRANSKRIPT = "Gesprächstranskript"
+LOKALE_HOSTS = ("127.0.0.1", "localhost", "::1")
+FELD_LABEL = {
+    "adresse": "Adresse", "stiege": "Stiege", "top": "Top", "name": "Name", "telefon": "Telefon",
+    "sprache": "Sprache", "kategorie": "Kategorie", "dringlichkeit": "Dringlichkeit", "art": "Art",
+    "befund": "Befund", "geraet": "Gerät", "fehlercode": "Fehlercode", "bereits_geloest": "Bereits gelöst",
+    "zusammenfassung_deutsch": "Zusammenfassung", "pruefpunkte": "Prüfpunkte",
+}
+OPTIONAL = ("stiege", "top", "geraet", "fehlercode", "pruefpunkte", "sprache", "zusammenfassung_deutsch")
+ART_LABEL = {"kleinreparatur": "Kleinreparatur", "groessere_arbeit": "größere Arbeit", "notfall": "Notfall"}
+
+
+def kategorie_von(v):
+    k = schluessel(v)
+    for name in KATEGORIEN:
+        if schluessel(name) == k:
+            return name
+    if k.startswith("fenster") or k.startswith("tuer"):
+        return "Fenster/Türen"
+    return None
+
+
+def felder_aus_modell(roh, transkript_text=""):
+    """Macht aus der Antwort des Sprachmodells ein Ticket-Dict mit exakten deutschen Werten.
+
+    Gibt (felder, unsicher) zurueck. Alles Unklare wird auf einen sicheren Standard gesetzt
+    und in der Liste unsicher genannt, nie still geraten.
+    """
+    roh = roh if isinstance(roh, dict) else {}
+    unsicher = []
+
+    def marke(f):
+        if f in FELD_LABEL and f not in unsicher:
+            unsicher.append(f)
+
+    gemeldet = roh.get("unsicher")
+    if isinstance(gemeldet, list):
+        for f in gemeldet:
+            marke(schluessel(f).replace(" ", "_"))
+
+    d = {}
+    for f, n in (("adresse", 300), ("stiege", 30), ("top", 50), ("name", 200), ("telefon", 60),
+                 ("sprache", 60), ("befund", 5000), ("geraet", 300), ("fehlercode", 100)):
+        d[f] = _s(roh.get(f), n)
+    for f in ("adresse", "name", "telefon", "befund"):
+        if not d[f]:
+            marke(f)
+
+    kat = kategorie_von(roh.get("kategorie"))
+    if not kat:
+        kat = "Sonstiges"
+        marke("kategorie")
+    d["kategorie"] = kat
+    dr = dringlichkeit_von(roh.get("dringlichkeit"))
+    if not dr:
+        dr = "normal"
+        marke("dringlichkeit")
+    d["dringlichkeit"] = dr
+    art = art_von(roh.get("art"))
+    if not art:
+        marke("art")
+    d["art"] = ART_LABEL.get(art, "Kleinreparatur")
+    d["bereits_geloest"] = "ja" if bool_von(roh.get("bereits_geloest")) else "nein"
+    d["zusammenfassung_deutsch"] = _s(roh.get("zusammenfassung_deutsch"), 5000) or d["befund"]
+
+    punkte = []
+    pp = roh.get("pruefpunkte")
+    if isinstance(pp, list):
+        for p in pp[:50]:
+            if isinstance(p, dict) and _s(p.get("punkt"), 300):
+                punkte.append({"punkt": _s(p.get("punkt"), 300),
+                               "status": pruef_status_von(p.get("status")) or "nicht erkennbar"})
+    d["pruefpunkte"] = punkte
+
+    # Schutz vor erfundenen Nummern: die Endziffern muessen im Transkript vorkommen
+    ziffern = re.sub(r"\D", "", transkript_text or "")
+    tel = re.sub(r"\D", "", d["telefon"])
+    if tel and transkript_text and tel[-7:] not in ziffern:
+        marke("telefon")
+
+    unsicher = [f for f in FELD_LABEL if f in unsicher and not (f in OPTIONAL and not d.get(f))]
+    return d, unsicher
+
+
+def transkript_aus_body(raw):
+    """Holt den Transkripttext aus dem Body. Nimmt auch kaputtes JSON und reinen Text an,
+    weil Mazed Text mit Anfuehrungszeichen unmaskiert in ein JSON-Muster einsetzen kann."""
+    text = raw.decode("utf-8", "replace").strip()
+    if not text:
+        return ""
+    try:
+        d = json.loads(text)
+    except ValueError:
+        m = re.fullmatch(r'\{\s*"[^"]+"\s*:\s*"(.*)"\s*\}', text, re.S)
+        return (m.group(1) if m else text).strip()
+    return _text_aus_json(d)
+
+
+def _text_aus_json(d):
+    if isinstance(d, str):
+        return d.strip()
+    if isinstance(d, list):
+        zeilen = []
+        for m in d:
+            if isinstance(m, dict):
+                wer = _s(m.get("role") or m.get("speaker") or m.get("sprecher"), 40)
+                was = _s(m.get("content") or m.get("text") or m.get("message"), 20000)
+                if was:
+                    zeilen.append(f"{wer}: {was}" if wer else was)
+            elif isinstance(m, str) and m.strip():
+                zeilen.append(m.strip())
+        return "\n".join(zeilen)
+    if isinstance(d, dict):
+        for k in ("transkript", "transcript", "text", "gespraech", "conversation", "messages"):
+            if k in d:
+                t = _text_aus_json(d[k])
+                if t:
+                    return t
+        texte = [v.strip() for v in d.values() if isinstance(v, str) and len(v.strip()) >= 20]
+        return max(texte, key=len) if texte else ""
+    return ""
+
+
+def auslesen_gesperrt():
+    """Das Auslesen kostet Guthaben beim Sprachmodell. Auf einer oeffentlichen App nur mit Passwort."""
+    if not DASHBOARD_PASSWORD and HOST not in LOKALE_HOSTS:
+        return "Das Auslesen ist auf einer öffentlich erreichbaren App ohne DASHBOARD_PASSWORD gesperrt."
+    return ""
+
+
+def vorschau_formular(d, unsicher, fehler=""):
+    def marke(f):
+        return ' <span class="badge b-dringend">bitte prüfen</span>' if f in unsicher else ""
+
+    def feld(f, req=False, max_=300):
+        return (f'<label>{esc(FELD_LABEL[f])}{marke(f)}<input name="{f}" value="{esc(d.get(f, ""))}" '
+                f'maxlength="{max_}"{" required" if req else ""}></label>')
+
+    def wahl(f, optionen):
+        o = "".join(f'<option{" selected" if x == d.get(f) else ""}>{esc(x)}</option>' for x in optionen)
+        return f'<label>{esc(FELD_LABEL[f])}{marke(f)}<select name="{f}">{o}</select></label>'
+
+    def flaeche(f):
+        return (f'<label>{esc(FELD_LABEL[f])}{marke(f)}'
+                f'<textarea name="{f}" rows="3" maxlength="5000">{esc(d.get(f, ""))}</textarea></label>')
+
+    pp = d.get("pruefpunkte") or []
+    pp_liste = "".join(f"<li>{esc(p['punkt'])}: {esc(p['status'])}</li>" for p in pp) or "<li>keine</li>"
+    err = ""
+    if fehler:
+        err = '<div class="warnung"><ul class="text">' + "".join(f"<li>{esc(x)}</li>" for x in fehler) + "</ul></div>"
+    n = len(unsicher)
+    kopf = (f'<div class="warnung">{n} Angabe(n) hat das Sprachmodell nicht sicher erkannt. '
+            f'Sie sind unten markiert.</div>') if n else \
+        '<div class="hinweis">Das Sprachmodell hat alles erkannt. Bitte trotzdem kurz prüfen.</div>'
+    return f"""<h1>Gespräch übernehmen: Angaben prüfen</h1>{kopf}{err}
+<form method="post" action="/gespraech/anlegen" class="formular">
+{feld("adresse", True)}{feld("stiege", max_=30)}{feld("top", max_=50)}
+{feld("name", max_=200)}{feld("telefon", max_=60)}{feld("sprache", max_=60)}
+{wahl("kategorie", KATEGORIEN)}{wahl("dringlichkeit", DRINGLICHKEITEN)}{wahl("art", ["Kleinreparatur", "größere Arbeit"])}
+{flaeche("befund")}{flaeche("zusammenfassung_deutsch")}
+{feld("geraet")}{feld("fehlercode", max_=100)}{wahl("bereits_geloest", ["nein", "ja"])}
+<input type="hidden" name="pruefpunkte" value="{esc(json.dumps(pp, ensure_ascii=False))}">
+<p><strong>Prüfpunkte aus dem Gespräch</strong>{marke("pruefpunkte")}</p><ul class="text">{pp_liste}</ul>
+<div class="aktionen"><button class="primaer">Ticket anlegen und Handwerker zuordnen</button>
+<a href="/gespraech">Abbrechen</a></div></form>"""
+
+
+def seite_gespraech(h, db, text="", fehler="", vorschau=None):
+    if vorschau is not None:
+        d, unsicher, fehlerliste = vorschau
+        return h.html(layout(h, "Gespräch übernehmen", vorschau_formular(d, unsicher, fehlerliste), "gespraech"))
+    err = f'<div class="warnung">{esc(fehler)}</div>' if fehler else ""
+    if not transkript.konfiguriert():
+        err += ('<div class="warnung">Das Sprachmodell ist noch nicht eingerichtet. Auf dem Server müssen '
+                'LLM_API_KEY und LLM_MODEL gesetzt sein.</div>')
+    body = f"""<h1>Gespräch übernehmen</h1>{err}
+<p>Hier das Transkript eines Mazed-Calls einfügen. Ein Sprachmodell liest die Ticketfelder heraus. Danach prüfen
+Sie die Angaben und legen das Ticket an. Die Zuordnung zum Handwerker läuft wie bei jedem anderen Ticket.</p>
+<form method="post" action="/gespraech/auslesen" class="formular">
+<label>Transkript<textarea name="transkript" rows="16" required maxlength="{transkript.MAX_ZEICHEN}">{esc(text)}</textarea></label>
+<div class="aktionen"><button class="primaer">Auslesen</button></div></form>
+<p class="klein">Das Transkript enthält personenbezogene Daten. Zum Auslesen wird es an den eingestellten
+Sprachmodell-Anbieter gesendet. Die App speichert es nicht.</p>"""
+    h.html(layout(h, "Gespräch übernehmen", body, "gespraech"))
+
+
+def post_gespraech_auslesen(h, db):
+    text = h.form().get("transkript", "")
+    sperre = auslesen_gesperrt()
+    if sperre:
+        return seite_gespraech(h, db, text, sperre)
+    try:
+        roh = transkript.auslesen(text)
+    except transkript.LLMFehler as e:
+        return seite_gespraech(h, db, text, str(e))
+    d, unsicher = felder_aus_modell(roh, text)
+    seite_gespraech(h, db, vorschau=(d, unsicher, []))
+
+
+def post_gespraech_anlegen(h, db):
+    f = h.form()
+    d = {k: f.get(k, "") for k in FELD_LABEL}
+    c, fehler = validiere_ticket(d)
+    if fehler:
+        try:
+            d["pruefpunkte"] = json.loads(d.get("pruefpunkte") or "[]")
+        except ValueError:
+            d["pruefpunkte"] = []
+        return seite_gespraech(h, db, vorschau=(d, [], fehler))
+    c["quelle"] = QUELLE_TRANSKRIPT  # ein Mensch hat die Felder im Formular gesehen, daher keine Pruefmarke
+    with db:
+        tid = ticket_anlegen(db, c, h.base())
+    h.redirect(f"/ticket/{tid}", "Ticket aus dem Gespräch angelegt.")
+
+
+def post_ticket_geprueft(h, db, tid):
+    if not db.execute("SELECT 1 FROM tickets WHERE id=?", (tid,)).fetchone():
+        return h.nicht_gefunden()
+    with db:
+        db.execute("UPDATE tickets SET pruefen='' WHERE id=?", (tid,))
+    h.redirect(f"/ticket/{tid}", "Als geprüft markiert.")
+
+
 # ---------------------------------------------------------------- Server
 
 ROUTES = []
@@ -1281,6 +1557,10 @@ for _m, _p, _f in [
     ("GET", r"/", seite_dashboard),
     ("GET", r"/ticket/(\d+)", seite_ticket),
     ("POST", r"/ticket/(\d+)/status", post_ticket_status),
+    ("POST", r"/ticket/(\d+)/geprueft", post_ticket_geprueft),
+    ("GET", r"/gespraech", seite_gespraech),
+    ("POST", r"/gespraech/auslesen", post_gespraech_auslesen),
+    ("POST", r"/gespraech/anlegen", post_gespraech_anlegen),
     ("POST", r"/ticket/(\d+)/firma", post_ticket_firma),
     ("POST", r"/ticket/(\d+)/zuordnen", post_ticket_zuordnen),
     ("POST", r"/anfrage/(\d+)/freigeben", post_anfrage_freigeben),
@@ -1295,6 +1575,7 @@ for _m, _p, _f in [
     ("POST", r"/firmen/(\d+)", post_firma_bearbeiten),
     ("POST", r"/firmen/(\d+)/stamm", post_firma_stamm),
     ("POST", r"/api/tickets", api_ticket_anlegen),
+    ("POST", r"/api/tickets/from-transcript", api_ticket_aus_transkript),
     ("POST", r"/api/find-contractor", api_find_contractor),
 ]:
     ROUTES.append((_m, re.compile(_p), _f))
@@ -1375,7 +1656,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.statisch(path[len("/static/"):], STATIC_DIR)
         if method == "GET" and path.startswith("/demo/"):
             return self.statisch(path[len("/demo/"):], DEMO_DIR)
-        oeffentlich = path in ("/api/tickets", "/api/find-contractor") or path.startswith("/status/")
+        oeffentlich = path in ("/api/tickets", "/api/tickets/from-transcript", "/api/find-contractor") or path.startswith("/status/")
         if not oeffentlich and not self.passwort_ok():
             return self.senden("Anmeldung erforderlich", "text/plain; charset=utf-8", 401,
                                {"WWW-Authenticate": 'Basic realm="Hausverwaltung", charset="UTF-8"'})
@@ -1433,6 +1714,9 @@ def migriere(db):
     cols = {r[1] for r in db.execute("PRAGMA table_info(tickets)")}
     if "informiert" not in cols:
         db.execute("ALTER TABLE tickets ADD COLUMN informiert INTEGER NOT NULL DEFAULT 0")
+    for spalte in ("pruefen", "quelle"):
+        if spalte not in cols:
+            db.execute(f"ALTER TABLE tickets ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
     db.execute("""CREATE TABLE IF NOT EXISTS contractor_matches (
       token TEXT PRIMARY KEY,
       firma_id INTEGER NOT NULL REFERENCES firmen(id),

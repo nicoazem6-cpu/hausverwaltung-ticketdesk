@@ -26,3 +26,9 @@ services:
         sync: false   # Render asks for the value when the Blueprint is created
       - key: DASHBOARD_PASSWORD
         sync: false
+      - key: LLM_API_KEY
+        sync: false   # reads call transcripts, see README
+      - key: LLM_MODEL
+        sync: false
+      - key: LLM_BASE_URL
+        value: https://api.x.ai/v1

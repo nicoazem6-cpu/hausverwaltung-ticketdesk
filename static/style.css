@@ -77,8 +77,9 @@ form.reihe { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; marg
 pre.mail { white-space: pre-wrap; font: .9rem/1.5 Consolas, "Courier New", monospace; background: #fff; border: 1px solid var(--line); padding: 12px; margin: 8px 0; }
 
 .formular { max-width: 640px; }
+.formular label textarea { resize: vertical; }
 .formular label { display: block; margin: 14px 0; font-weight: 600; }
-.formular label input:not([type=checkbox]), .formular label select { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
+.formular label input:not([type=checkbox]), .formular label select, .formular label textarea { display: block; width: 100%; margin-top: 4px; font-weight: 400; }
 .formular label .klein { display: block; font-weight: 400; margin-top: 3px; }
 .formular label.check { font-weight: 400; }
 ul.text li { margin: 6px 0; max-width: 760px; }

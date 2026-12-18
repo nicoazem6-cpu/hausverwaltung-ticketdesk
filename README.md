@@ -29,6 +29,22 @@ flowchart TD
 
 The tenant opens a Mazed video call. The agent asks for the address, looks at the damage, and calls `find-contractor`. The app answers with the preferred contractor for that trade and Vienna district, whether they have an on-call service, and one sentence on how soon they respond. The agent says that sentence. It does not invent a firm. At the end of the call it calls `create-ticket` with the token from the lookup, so the ticket is assigned to that same firm and marked as informed.
 
+## Current limitation: tickets are created from the call transcript
+
+Mazed's API block currently cannot pass the fields the agent collects during the call (address, category, urgency and so on) to our API. So the live flow creates tickets from the **call transcript** instead:
+
+- **Dashboard page "Gespräch übernehmen":** paste the transcript of a Mazed call. A language model extracts every ticket field with our exact German values. The page shows the result for review, and fields the model was unsure about are marked "bitte prüfen". One click creates the ticket and runs the normal assignment.
+- **`POST /api/tickets/from-transcript`:** the same flow as an endpoint, in case Mazed can send the transcript automatically. Body: `{"transkript": "..."}`, plain text is accepted too. Header `X-API-Key`. There is no human review here, so uncertain fields are stored on the ticket and shown on the dashboard as "Bitte prüfen" until someone confirms them.
+
+What this costs, honestly:
+
+- The model can be wrong. That is why the dashboard flow has a review step and the endpoint flags what it is unsure about. A phone number whose last digits do not appear in the transcript is flagged as well. Unknown values fall back to safe defaults (category "Sonstiges", urgency "normal") and are flagged, never silently guessed.
+- The transcript contains personal data and is sent to the language model provider you configure. The app does not store or log it. Use a provider you are allowed to send tenant data to.
+- The mid-call `find-contractor` lookup and its `match_token` cannot be used in this flow. The contractor is assigned after the call by the same rules.
+- It needs `LLM_API_KEY` and `LLM_MODEL` (and `LLM_BASE_URL` for a provider other than xAI) on the server. Without them the page and the endpoint say so. The extraction was tested against a local stand-in for the provider, not against a real one.
+- Because the call costs money, the endpoint refuses to run on a public address without `TICKET_API_KEY`, the dashboard page without `DASHBOARD_PASSWORD`, and the app allows at most 30 extractions per 10 minutes.
+- This is implemented in the Python app (`app.py`, `transkript.py`).
+
 Small repairs and emergencies go only to that contractor. Larger planned work also prepares quote requests for two more firms. Nothing is emailed. The office clicks "Freigeben" to mark a draft as sent.
 
 The tenant status page stays open through a secret link. The office dashboard asks for a password. The two tools ask for an API key.
