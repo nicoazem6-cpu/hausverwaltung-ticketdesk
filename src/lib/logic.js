@@ -149,7 +149,8 @@ export function validiereTicket(d) {
   const c = {};
   c.adresse = clip(d.adresse, 300);
   if (!c.adresse) fehler.push("adresse fehlt.");
-  const stiege = clip(d.stiege, 30);
+  let stiege = clip(d.stiege, 30);
+  if (["unbekannt", "nicht erkennbar", "keine", "keine stiege"].includes(schluessel(stiege))) stiege = "";
   if (c.adresse && stiege) c.adresse += `, Stiege ${stiege}`;
   c.art = artVon(d.art);
   if (!c.art) fehler.push("art fehlt oder ist ungültig (erlaubt: kleinreparatur, notfall, groessere_arbeit).");
@@ -164,6 +165,9 @@ export function validiereTicket(d) {
   if (!c.zusammenfassung) c.zusammenfassung = clip(d.zusammenfassung_deutsch, 5000);
   c.bereits_geloest = boolVon(d.bereits_geloest);
   let pp = d.pruefpunkte || [];
+  if (typeof pp === "string") { // Mazed-Variablen kommen als Text an, z. B. "[]"
+    try { pp = JSON.parse(pp) || []; } catch { fehler.push("pruefpunkte ist ein Text, aber kein gültiges JSON."); pp = []; }
+  }
   if (pp && typeof pp === "object" && !Array.isArray(pp)) pp = Object.entries(pp).map(([punkt, status]) => ({ punkt, status }));
   if (!Array.isArray(pp)) {
     fehler.push("pruefpunkte muss eine Liste oder ein Objekt sein.");

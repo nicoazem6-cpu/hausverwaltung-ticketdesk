@@ -290,6 +290,8 @@ def validiere_ticket(d):
     if not c["adresse"]:
         fehler.append("adresse fehlt.")
     stiege = _s(d.get("stiege"), 30)
+    if schluessel(stiege) in ("unbekannt", "nicht erkennbar", "keine", "keine stiege"):
+        stiege = ""  # Platzhalter aus den Mazed-Standardwerten nicht als Stiege speichern
     if c["adresse"] and stiege:
         c["adresse"] += f", Stiege {stiege}"
     c["art"] = art_von(d.get("art"))
@@ -311,6 +313,12 @@ def validiere_ticket(d):
 
     punkte = []
     pp = d.get("pruefpunkte") or []
+    if isinstance(pp, str):  # Mazed-Variablen kommen als Text an, z. B. "[]" oder '[{"punkt": ...}]'
+        try:
+            pp = json.loads(pp) or []
+        except ValueError:
+            fehler.append("pruefpunkte ist ein Text, aber kein gültiges JSON.")
+            pp = []
     if isinstance(pp, dict):
         pp = [{"punkt": k, "status": v} for k, v in pp.items()]
     if not isinstance(pp, list):
