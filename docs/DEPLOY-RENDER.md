@@ -1,3 +1,7 @@
+# Nicht mehr der Weg
+
+Nico will nichts bezahlen. Render wird nicht benutzt. Die App läuft über Grok Build, mit einer festen Adresse und einer Datenbank, die ihre Daten behält. Diese Anleitung bleibt nur als frühere Skizze.
+
 # Deployment auf Render (Schritt für Schritt)
 
 Ergebnis: eine feste Adresse wie `https://hausverwaltung-xxxx.onrender.com`, die Datenbank bleibt nach Neustarts erhalten.

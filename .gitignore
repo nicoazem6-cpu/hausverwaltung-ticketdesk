@@ -3,3 +3,8 @@
 __pycache__/
 output/
 .DS_Store
+node_modules/
+.next/
+.pglite/
+public/static/
+public/demo/

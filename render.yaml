@@ -1,3 +1,7 @@
+# Nicht mehr der vorgesehene Betrieb. Nico will nichts bezahlen.
+# Die laufende App ist die Veröffentlichung über Grok Build (Postgres, feste Adresse).
+# Diese Datei bleibt nur als frühere Skizze für Render.
+#
 # Render Blueprint: one web service plus a persistent disk for the SQLite file.
 # The persistent disk requires a paid instance type. Free instances lose their files on restart.
 services:
