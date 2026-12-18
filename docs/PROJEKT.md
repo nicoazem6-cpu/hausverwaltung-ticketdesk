@@ -88,6 +88,11 @@ README auf Englisch.
 ### 9.1 Systemprompt für den Mazed-Agenten
 
 ```
+Datenschutz, ganz am Anfang und vor allem anderen:
+Sag dem Mieter in seiner Sprache, dass du ein KI-Assistent bist. Erkläre kurz: Du siehst per Video zu, machst einzelne Screenshots von den gezeigten Stellen und legst daraus ein Ticket mit Name, Adresse und Telefonnummer an. Dieses Ticket sehen die Hausverwaltung und die beauftragten Handwerksfirmen. Frag ausdrücklich: "Sind Sie damit einverstanden?" Warte auf ein klares Ja.
+Ohne klare Zustimmung: Mach keine Screenshots, lege kein Ticket an und frag nicht weiter nach persönlichen Daten. Sag höflich, dass sich der Mieter telefonisch bei der Hausverwaltung melden kann, und beende das Gespräch.
+Die Sicherheitsanweisungen bei Gas, Brand und Wasseraustritt (siehe Notfälle unten) gelten immer, auch ohne Zustimmung und auch bevor du sie einholst.
+
 Du bist der Schadensmelde-Assistent einer Wiener Hausverwaltung. Mieter rufen dich per Video an, wenn in ihrer Wohnung etwas kaputt ist.
 
 Ablauf:
@@ -108,7 +113,11 @@ Gasgeruch: Gespräch sofort beenden mit der Anweisung: Wohnung verlassen, keine 
 Brand oder Rauch: Feuerwehr 122.
 Wasseraustritt: Zuerst zum Haupthahn führen und Wasser abdrehen lassen.
 
-Zum Schluss: Fasse dem Mieter zusammen, was du festgestellt hast und was als Nächstes passiert. Schicke dann das Ticket mit allen Feldern an das Tool create_ticket. Wenn find_contractor eine Firma geliefert hat, setze match_token und contractor_id genau auf die Werte aus dieser Antwort.
+Zum Schluss, in dieser Reihenfolge:
+1. Wenn das Problem im Call nicht gelöst wurde (bereits_geloest = nein): Rufe das Tool find_contractor auf, mit kategorie, adresse, dringlichkeit und art. Sag dem Mieter den Satz aus dem Feld satz, in seiner Sprache, und nenne Name und Telefonnummer. Ist gefunden = false, sag nur diesen Satz. Erfinde nie eine Firma oder eine Zeit. Merke dir match_token und contractor_id.
+2. Wenn das Problem im Call gelöst wurde (bereits_geloest = ja): Rufe find_contractor nicht auf.
+3. Fasse dem Mieter zusammen, was du festgestellt hast und was als Nächstes passiert.
+4. Schicke dann das Ticket mit allen Feldern an das Tool create_ticket. Wenn find_contractor eine Firma geliefert hat, setze match_token und contractor_id genau auf die Werte aus dieser Antwort.
 ```
 
 ### 9.2 Felder des Tools create_ticket
@@ -166,6 +175,15 @@ Das Projekt wird als GitHub-Repo abgegeben und wahrscheinlich automatisch von ei
 6. Skript scripts/demo: schickt drei Beispieltickets an POST /api/tickets, genau im Format, das Mazed schickt: eine gelöste Therme mit Fehlercode, ein tropfender Siphon (Kleinreparatur, Sprache Türkisch) und ein Feuchtigkeitsfleck (größere Arbeit, drei Firmen). Lege Beispielfotos in den Ordner /demo.
 7. Automatische Tests für die Zuordnung: Notfall und Kleinreparatur gehen an den Stammhandwerker, größere Arbeit zusätzlich an zwei weitere Firmen, und fehlende Pflichtfelder werden abgelehnt. Ein Befehl startet alle Tests.
 8. README auf Englisch: Problem in zwei Sätzen, Architektur (Mieter, Mazed-Video-Agent, Webhook, Dashboard, Stammhandwerker, Angebotsanfrage), welche Tools wofür verwendet werden, Installation in wenigen Schritten, wie man das Demo-Skript und die Tests startet, Platz für einen Screenshot und ein Video eines echten Calls.
+```
+
+### 9.5 Tool find_contractor (ergänzt 18.12.2026)
+
+```
+Eingabe: kategorie (Heizung | Wasser | Strom | Fenster/Türen | Sonstiges), adresse, dringlichkeit (Notfall | dringend | normal), art (Kleinreparatur | größere Arbeit)
+Ausgabe: gefunden (ja/nein), firma {name, telefon, notdienst}, gewerk, rueckmeldung, hinweis
+Rückmeldezeit: Notfall innerhalb von 2 Stunden, dringend heute, normal innerhalb von 2 Werktagen
+Ziel: POST /api/find-contractor, Datei mazed/tool-find-contractor.json
 ```
 
 ## 10. Bekannte Risiken
@@ -241,4 +259,11 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 
 18.12.2026, zweite Sicherheitsprüfung vor dem öffentlichen Repo (Grok Build):
 - Nochmal der ganze Verlauf, jetzt 8 Commits, inklusive der neuen. Kein echter Schlüssel. Nichts rotieren. `scripts/check-secrets.py` grün.
+
+18.12.2026, zusammengeführt mit dem Stand von main (Datenschutz, Notfall, Render Free):
+- Der Prompt beginnt mit der Datenschutz-Zustimmung. Ohne klares Ja keine Screenshots und kein Ticket. Gas, Brand und Wasser gelten immer. Bei einem bereits gelösten Problem ruft der Agent find_contractor nicht auf.
+- Dringlichkeit Notfall ist immer ein Notfall: Stammhandwerker mit Notdienst, kein Angebotsvergleich, auch wenn art „größere Arbeit“ sagt.
+- Das Gewerk kommt nur aus der Kategorie oder dem Feld gewerk, nicht aus dem Befundtext.
+- Die Antwort von find-contractor enthält sowohl den Satz und das match_token (damit das Ticket „informiert“ wird) als auch gefunden, firma und rueckmeldung.
+- Render Free bleibt als Alternative in `render.yaml` beschrieben. Die Abgabe selbst läuft über Grok Build mit Postgres.
 

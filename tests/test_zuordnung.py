@@ -105,9 +105,16 @@ class Zuordnung(Basis):
         self.assertIsNone(t["firma_id"])
         self.assertIn("Gewerk", t["hinweis"])
 
-    def test_dringlichkeit_aendert_die_zuordnung_nicht(self):
-        a = self.ticket(art="groessere_arbeit", dringlichkeit="Notfall", kategorie="Leitung")
-        self.assertEqual(len(self.anfragen(a["id"])), 2)  # art entscheidet, nicht Dringlichkeit
+    def test_notfall_als_dringlichkeit_geht_direkt_an_stamm_ohne_angebotsvergleich(self):
+        """Im Mazed-Schema steckt der Notfall in dringlichkeit, art ist dann Kleinreparatur oder größere Arbeit."""
+        t = self.ticket(art="groessere_arbeit", dringlichkeit="Notfall", kategorie="Leitung")
+        self.assertEqual(t["firma_id"], self.berger)
+        self.assertEqual(t["status"], "Firma beauftragt")
+        self.assertEqual(self.anfragen(t["id"]), [])
+
+    def test_gewerk_kommt_nur_aus_kategorie_nicht_aus_dem_befund(self):
+        t = self.ticket(art="kleinreparatur", kategorie="Sonstiges", befund="Rohrbruch in der Küche")
+        self.assertIsNone(t["firma_id"])
 
     def test_wiener_plz_wird_zu_bezirk(self):
         self.assertEqual(app.bezirk_tokens("1020, 1100"), {"2", "10"})

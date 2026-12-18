@@ -1,6 +1,6 @@
 {
   "name": "find_contractor",
-  "description": "Sucht während des Calls den zuständigen Stammhandwerker. Einmal aufrufen, sobald Adresse, Kategorie, Dringlichkeit und Art feststehen, und bevor dem Mieter gesagt wird, wer kommt. Die Antwort enthält entweder eine echte Firma oder found=false. Niemals eine Firma, Telefonnummer oder Uhrzeit ergänzen, die nicht in der Antwort steht. Den Satz im Feld satz dem Mieter sagen. match_token und contractor_id später unverändert an create_ticket geben.",
+  "description": "Sucht während des Calls den zuständigen Stammhandwerker, bevor dem Mieter gesagt wird, wer kommt. Nur aufrufen, wenn das Problem noch nicht gelöst ist. Die Antwort enthält entweder eine echte Firma (found/gefunden wahr, Name, Telefon, notdienst, satz, rueckmeldung, match_token, contractor_id) oder found/gefunden falsch. Den Satz im Feld satz sagen. Bei gefunden = false nie eine Firma erfinden. match_token und contractor_id später unverändert an create_ticket geben.",
   "webhook": {
     "method": "POST",
     "url": "https://<APP-ADRESSE>/api/find-contractor",
@@ -15,7 +15,7 @@
       "kategorie": {
         "type": "string",
         "enum": ["Heizung", "Wasser", "Strom", "Fenster/Türen", "Sonstiges"],
-        "description": "Heizung und Wasser gehen an Sanitär, Strom an Elektro, Fenster/Türen an Tischler. Sonstiges wird nicht zugeordnet."
+        "description": "Dieselbe Kategorie wie später in create_ticket. Heizung und Wasser gehen an Sanitär, Strom an Elektro, Fenster/Türen an Tischler. Sonstiges wird nicht zugeordnet."
       },
       "adresse": {
         "type": "string",
@@ -24,12 +24,12 @@
       "dringlichkeit": {
         "type": "string",
         "enum": ["Notfall", "dringend", "normal"],
-        "description": "Bestimmt den Satz zur Rückmeldung: Notfall innerhalb von 2 Stunden, dringend heute, normal innerhalb von 2 Werktagen. Bei Notfall wird eine Firma mit Notdienst bevorzugt."
+        "description": "Bestimmt die Rückmeldung: Notfall innerhalb von 2 Stunden, dringend heute, normal innerhalb von 2 Werktagen. Notfall geht immer an einen Stammhandwerker mit Notdienst, ohne Angebotsvergleich."
       },
       "art": {
         "type": "string",
         "enum": ["Kleinreparatur", "größere Arbeit"],
-        "description": "Kleinreparatur oder größere Arbeit. Ob es ein Notfall ist, steht in dringlichkeit."
+        "description": "Kleinreparatur oder größere, planbare Arbeit. Ein Notfall wird über dringlichkeit = Notfall gemeldet."
       }
     },
     "required": ["kategorie", "adresse", "dringlichkeit", "art"]

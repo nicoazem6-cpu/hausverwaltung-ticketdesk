@@ -1,52 +1,68 @@
-# Nicht mehr der Weg
+# Zwei Wege
 
-Nico will nichts bezahlen. Render wird nicht benutzt. Die App läuft über Grok Build, mit einer festen Adresse und einer Datenbank, die ihre Daten behält. Diese Anleitung bleibt nur als frühere Skizze.
+Die Abgabe läuft über Grok Build: feste Adresse, Postgres, die Tickets bleiben nach einem Neustart. Das ist der Weg ohne Render-Rechnung.
 
-# Deployment auf Render (Schritt für Schritt)
+Unten steht zusätzlich Render Free, falls die App doch dort liegen soll. Der Gratis-Tarif speichert nichts dauerhaft.
 
-Ergebnis: eine feste Adresse wie `https://hausverwaltung-xxxx.onrender.com`, die Datenbank bleibt nach Neustarts erhalten.
-Kosten laut Render-Preisseite (vor dem Start dort prüfen): Instanz "Starter" ca. 7 USD pro Monat plus Speicher ca. 0,25 USD pro GB und Monat.
-Die kostenlose Stufe geht nicht, sie hat keine dauerhafte Disk und verliert die Daten.
+# Render Free: Schritt für Schritt
 
-## 1. Konto
-1. https://render.com öffnen, **Get Started**, mit GitHub anmelden (derselbe Account wie das Repo).
-2. Zahlungsdaten hinterlegen (Karte). Ohne sie gibt es keinen bezahlten Tarif.
+Ergebnis: eine feste Adresse wie `https://hausverwaltung-xxxx.onrender.com`, kostenlos, in Frankfurt.
 
-## 2. Repo für Render freigeben
-1. Render fragt beim Verbinden nach Zugriff auf GitHub. **Only select repositories** wählen und `hausverwaltung-ticketdesk` anhaken.
+## Was der kostenlose Tarif NICHT kann (bitte lesen)
+- **Keine dauerhafte Datenbank.** Nach jedem Einschlafen, Neustart und Deploy ist sie leer. Die Beispielfirmen und Beispieltickets werden dann automatisch neu geladen. Alles, was du selbst angelegt hast, und alle Tickets aus echten Calls sind weg.
+- **Schläft nach 15 Minuten ohne Anfrage ein.** Die erste Anfrage danach dauert etwa eine Minute. Ein Mazed-Call könnte dann beim ersten Tool-Aufruf zu lange warten.
+- Ob Render für den Gratis-Tarif eine Zahlungskarte verlangt, konnte ich nicht klären. Wenn eine Zahlung verlangt wird: abbrechen.
 
-## 3. Dienst anlegen
-1. Im Render-Dashboard **New** (oben rechts), dann **Blueprint**.
-2. Repo `hausverwaltung-ticketdesk` wählen, **Connect**.
-3. Render liest `render.yaml` und zeigt den Dienst "hausverwaltung" mit Disk. **Apply** klicken.
-4. Warten, bis der Status **Live** zeigt (einige Minuten). Die Adresse steht oben auf der Dienstseite.
-5. Falls Render die Datei beanstandet (z. B. Tarifname oder Disk-Größe), die Meldung an Claude Code weitergeben.
+**Vor jedem Call und vor jeder Aufnahme:** `https://DEINE-ADRESSE/healthz` im Browser öffnen, bis `ok` erscheint. Dann ist der Dienst wach. Alles in einem Zug aufnehmen.
 
-## 4. Zugangsdaten ablesen
-1. Dienst "hausverwaltung", links **Environment**.
-2. Bei `TICKET_API_KEY` und `DASHBOARD_PASSWORD` das Auge-Symbol klicken und die Werte kopieren. Render hat sie zufällig erzeugt.
-3. Nicht in Chat, Repo oder `PROJEKT.md` einfügen. Nur in den Passwortmanager und in Mazed.
+## Schritte
+1. [render.com](https://render.com) öffnen, **Get Started**, mit GitHub anmelden.
+2. **New** (oben rechts), dann **Blueprint**.
+3. GitHub-Zugriff erlauben (**Only select repositories**, `hausverwaltung-ticketdesk` anhaken). Repo wählen, **Connect**.
+4. Render zeigt zwei Felder zum Ausfüllen:
+   - `TICKET_API_KEY`: eine selbst ausgedachte Zeichenfolge, mindestens 20 Zeichen, Buchstaben und Zahlen. Das ist der Schlüssel, den Mazed mitschickt.
+   - `DASHBOARD_PASSWORD`: ein Passwort für das Dashboard.
+   Beide in einen Passwortmanager legen, nicht in Chat oder Repo.
+5. **Apply** klicken. Warten, bis **Live** da steht.
+6. Die Adresse steht oben auf der Dienstseite.
 
-## 5. Prüfen
-1. `https://DEINE-ADRESSE/healthz` im Browser öffnen. Es muss `ok` erscheinen.
-2. `https://DEINE-ADRESSE/` öffnen. Der Browser fragt nach Benutzername und Passwort. Benutzername egal, Passwort ist `DASHBOARD_PASSWORD`.
-3. Das Dashboard ist leer. Das ist richtig, die Beispieldaten sind online abgeschaltet.
+Alle anderen Werte (HOST, DB_PATH, SEED_DEMO, PYTHON_VERSION) stehen schon in `render.yaml`, dort nichts eintippen.
 
-## 6. Firmen anlegen (sonst wird nichts zugeordnet)
-1. Seite **Firmen**, **Neue Firma**: mindestens einen Stammhandwerker pro Gewerk (Sanitär, Elektro) mit Bezirken, Notdienst und E-Mail anlegen.
-2. Für die Angebotsanfrage zusätzlich mindestens zwei weitere Firmen desselben Gewerks mit E-Mail.
-3. Oder: lokal `python3 scripts/import-firms.py --csv-only` ausführen und `output/firms-apify.csv` auf der Seite **CSV-Import** hochladen. Danach in der Liste Stamm und Notdienst setzen.
+## Falls der Blueprint-Weg nicht klappt: von Hand
+**New**, **Web Service**, Repo wählen, dann:
 
-## 7. Mazed eintragen (Mateo)
-- Ziel: `POST https://DEINE-ADRESSE/api/tickets`
-- Header: `X-API-Key: <TICKET_API_KEY>` und `Content-Type: application/json`
-- Felder: siehe `docs/PROJEKT.md`, Abschnitt 9.2.
+| Feld | Wert |
+|---|---|
+| Language | Python 3 |
+| Region | Frankfurt |
+| Branch | main |
+| Build Command | `true` |
+| Start Command | `python3 app.py` |
+| Instance Type | Free |
 
-## 8. Testticket
-Mit Python lokal: in `.env` `APP_URL` und `TICKET_API_KEY` setzen, dann `python3 scripts/demo.py`.
-Danach erscheinen drei Tickets im Dashboard.
+Unter **Environment Variables**:
+
+| Name | Wert |
+|---|---|
+| PYTHON_VERSION | 3.12.3 |
+| HOST | 0.0.0.0 |
+| DB_PATH | /tmp/hausverwaltung.db |
+| SEED_DEMO | 1 |
+| TICKET_API_KEY | selbst ausgedacht, mind. 20 Zeichen |
+| DASHBOARD_PASSWORD | selbst ausgedacht |
+
+Unter **Advanced**: Health Check Path `/healthz`.
+
+## Prüfen
+1. `https://DEINE-ADRESSE/healthz` zeigt `ok`.
+2. `https://DEINE-ADRESSE/` fragt nach Benutzername (egal) und Passwort. Danach siehst du die Beispieltickets.
+
+## Mazed (Mateo)
+- `POST https://DEINE-ADRESSE/api/find-contractor` (Datei `mazed/tool-find-contractor.json`)
+- `POST https://DEINE-ADRESSE/api/tickets` (Datei `mazed/tool-create-ticket.json`)
+- Header bei beiden: `X-API-Key` mit dem Wert von `TICKET_API_KEY`, `Content-Type: application/json`
+- Systemprompt: `mazed/agent-prompt.md`
 
 ## Später
-- Jeder Push auf `main` wird automatisch neu ausgeliefert. Vorher die Tests laufen lassen.
-- Die Disk ist kein Backup. Wichtige Firmendaten zusätzlich als CSV-Export aufheben.
-- Nach dem Hackathon den Dienst unter **Settings, Delete Service** löschen, sonst läuft die Abrechnung weiter.
+- Jeder Push auf `main` löst einen neuen Deploy aus, die Datenbank ist danach leer (Beispieldaten kommen zurück).
+- Nach dem Hackathon unter **Settings, Delete Service** löschen.

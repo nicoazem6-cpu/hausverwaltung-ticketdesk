@@ -45,3 +45,11 @@ Einziger Muster-Treffer: das Wort `API_KEY` mit dem Testwert `test…` in `tests
 **Gefragt:** Dieselbe Prüfung noch einmal, inklusive der neuen Commits.
 
 **Ergebnis:** Wieder kein echter Schlüssel. Acht Commits, alle Dateien, dieselben Muster (Apify, OpenAI, Anthropic, GitHub, AWS, xAI, Slack, private Schlüssel, Bearer). `scripts/check-secrets.py` ist grün. Nico muss nichts rotieren. Die Test-Attrappe `test…` in `tests/test_api.py` ist weiterhin nur ein Test.
+
+## Schritt 7 — Zusammenführung mit main
+
+**Gefragt:** Der Pull Request hatte Konflikte, weil auf main inzwischen ebenfalls find-contractor, die Datenschutz-Zustimmung und Render Free gelandet sind.
+
+**Gebaut:** Beides bleibt. Der Prompt beginnt mit der Zustimmung. Ein Notfall (Dringlichkeit Notfall) geht nur an den Stammhandwerker mit Notdienst, ohne Angebotsvergleich. Das Gewerk kommt aus der Kategorie, nicht aus dem Befund. Die Antwort enthält den Satz und das match_token und zusätzlich gefunden, firma und rueckmeldung. Render Free bleibt als Alternative in `render.yaml`. Die Abgabe läuft weiter über Grok Build. 63 Tests grün.
+
+**Dateien:** `app.py`, `src/lib/server.js`, `src/lib/logic.js`, `mazed/agent-prompt.md`, `mazed/tool-find-contractor.json`, `render.yaml`, `docs/DEPLOY-RENDER.md`, `docs/PROJEKT.md`, `README.md`, `tests/test_find_contractor.py`.
