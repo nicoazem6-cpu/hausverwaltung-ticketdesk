@@ -39,3 +39,9 @@ Einziger Muster-Treffer: das Wort `API_KEY` mit dem Testwert `test…` in `tests
 **Gebaut:** Grok Build veröffentlicht die App. SQLite auf der Festplatte würde bei einem Neustart leer sein, deshalb liegt eine Postgres-Datenbank in `cursor-app.json` und `migrations/`. Die bestehende Python-App (`python3 app.py`) bleibt für den Rechner und für die Tests. Dieselbe Bedienung läuft für die Veröffentlichung als Next.js-Server (`src/lib/server.js`), weil der Host so eine App startet. Firmen (Sanitär, Elektro, Tischler, Glaser, mehrere Bezirke, ein Teil mit Notdienst) kommen aus der Migration. Beispieltickets legt der erste Aufruf an. API-Schlüssel und Dashboard-Passwort kommen aus der Secrets-Karte, nicht aus dem Code. Lokal bleibt beides leer und das Büro offen. Auf der veröffentlichten App ist das Büro zu, solange das Passwort fehlt, und die Schnittstelle lehnt Anrufe ohne Schlüssel ab. Die Mieterseite bleibt über den Geheimlink offen.
 
 **Dateien:** `cursor-app.json`, `migrations/`, `package.json`, `next.config.js`, `src/`, `scripts/migrate.mjs`, `scripts/copy-public.mjs`, `.gitignore`, `README.md`, `docs/DEPLOY-RENDER.md`, `docs/PROJEKT.md`.
+
+## Schritt 6 — Sicherheitsprüfung vor dem öffentlichen Repo
+
+**Gefragt:** Dieselbe Prüfung noch einmal, inklusive der neuen Commits.
+
+**Ergebnis:** Wieder kein echter Schlüssel. Acht Commits, alle Dateien, dieselben Muster (Apify, OpenAI, Anthropic, GitHub, AWS, xAI, Slack, private Schlüssel, Bearer). `scripts/check-secrets.py` ist grün. Nico muss nichts rotieren. Die Test-Attrappe `test…` in `tests/test_api.py` ist weiterhin nur ein Test.

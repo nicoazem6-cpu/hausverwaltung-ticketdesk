@@ -239,3 +239,6 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - Beispiel-Stammhandwerker stehen in `migrations/002_seed_firms.sql`: Sanitär, Elektro, Tischler, Glaser, mehrere Bezirke, Notdienst darunter. Im 10. Bezirk nimmt ein Notfall Sanitär Kovacs, eine normale Reparatur Rohrfix.
 - `TICKET_API_KEY` und `DASHBOARD_PASSWORD` stehen nicht im Repo. Sie werden über die Secrets-Karte erzeugt. Die Mieterseite bleibt am Geheimlink offen.
 
+18.12.2026, zweite Sicherheitsprüfung vor dem öffentlichen Repo (Grok Build):
+- Nochmal der ganze Verlauf, jetzt 8 Commits, inklusive der neuen. Kein echter Schlüssel. Nichts rotieren. `scripts/check-secrets.py` grün.
+
