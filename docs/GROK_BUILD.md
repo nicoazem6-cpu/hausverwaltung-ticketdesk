@@ -15,3 +15,19 @@ Einziger Muster-Treffer: das Wort `API_KEY` mit dem Testwert `test…` in `tests
 `.env` ist in `.gitignore`. `.env.example` enthält leere Platzhalter für `TICKET_API_KEY`, `DASHBOARD_PASSWORD`, `APIFY_TOKEN`, `OLOSTEP_API_KEY` und `MAZED_API_KEY`. Die Skripte lesen diese Namen nur aus der Umgebung.
 
 **Dateien:** `docs/GROK_BUILD.md`, `docs/PROJEKT.md` (Abschnitt 13).
+
+## Schritt 3 — Stammhandwerker während des Anrufs
+
+**Gefragt:** `POST /api/find-contractor` mit demselben API-Schlüssel wie die Tickets. Der Agent bekommt Name, Telefon, ob Notdienst, und einen Satz zur Rückmeldung. Notfälle bevorzugen eine Firma mit Notdienst. Gibt es keine Firma, wird das ehrlich gesagt. Das spätere Ticket muss genau diese Firma bekommen und als „informiert“ zeigen.
+
+**Gebaut:** Der Endpunkt sucht mit derselben Gewerk- und Bezirks-Logik wie die bisherige Zuordnung. Er legt ein `match_token` an. `create_ticket` nimmt dieses Token oder die `contractor_id`. Die Ticket-Detailseite zeigt dann das Badge „informiert“. Ohne Token bleibt alles wie bisher, ohne Badge. Im 10. Bezirk liegen zwei Sanitär-Stammfirmen: Rohrfix ohne Notdienst, Kovacs mit Notdienst.
+
+**Dateien:** `app.py`, `tests/test_find_contractor.py`, `docs/PROJEKT.md`, `docs/GROK_BUILD.md`.
+
+## Schritt 4 — Mazed-Dateien, Demo, Wissensquellen
+
+**Gefragt:** Nur ergänzen, was fehlt. Prompt und Tool-Schema für find-contractor, Demo mit dem Aufruf davor, Junkers-Quelle, Tests. Echte Apify- und Olostep-Läufe nur, wenn Keys da sind.
+
+**Gebaut:** Prompt und beide Tool-Dateien liegen in `mazed/`. Das Demo-Skript macht pro Beispiel erst find-contractor, dann das Ticket. Die Junkers-Zeile zeigt auf die Fehlercode-Suche von Bosch Home Comfort. Apify und Olostep wurden nicht echt aufgerufen: in der Umgebung gibt es keinen `APIFY_TOKEN` und keinen `OLOSTEP_API_KEY`. Die vorhandenen Tests gegen einen lokalen Ersatz-Server laufen weiter und sind grün (48 Tests).
+
+**Dateien:** `mazed/agent-prompt.md`, `mazed/tool-find-contractor.json`, `mazed/tool-create-ticket.json`, `mazed/knowledge-sources.txt`, `mazed/README.md`, `scripts/demo.py`, `tests/test_mazed_dateien.py`, `tests/test_import_und_skripte.py`, `tests/test_find_contractor.py`, `docs/PROJEKT.md`.

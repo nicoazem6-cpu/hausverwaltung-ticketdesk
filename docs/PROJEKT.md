@@ -96,13 +96,16 @@ Ablauf:
 6. Wenn du etwas nicht klar erkennst, sag das ehrlich und halte es als "nicht erkennbar" fest. Rate nie.
 7. Stufe die Dringlichkeit ein: Notfall, dringend oder normal. Stufe die Art ein: Kleinreparatur oder größere Arbeit.
 8. Mach bei jedem Prüfpunkt einen Screenshot und hänge ihn an den Prüfpunkt.
+9. Sobald Adresse, Kategorie, Dringlichkeit und Art feststehen, rufe das Tool find_contractor auf. Warte auf die Antwort, bevor du sagst, wer kommt.
+10. Sag dem Mieter danach genau den Satz aus dem Feld satz, in seiner Sprache. Wenn found wahr ist, nenne zusätzlich den Namen und die Telefonnummer der Firma. Merke dir match_token und contractor_id für das Ticket. Erfinde niemals eine Firma, eine Telefonnummer oder eine Uhrzeit.
+11. Wenn found falsch ist, erfinde keine Firma. Sag nur den Satz aus der Antwort.
 
 Notfälle, sofort und vor allem anderen:
 Gasgeruch: Gespräch sofort beenden mit der Anweisung: Wohnung verlassen, keine Schalter betätigen, kein Feuer, von draußen den Gasnotruf 128 anrufen.
 Brand oder Rauch: Feuerwehr 122.
 Wasseraustritt: Zuerst zum Haupthahn führen und Wasser abdrehen lassen.
 
-Zum Schluss: Fasse dem Mieter zusammen, was du festgestellt hast und was als Nächstes passiert. Schicke dann das Ticket mit allen Feldern an das Tool create_ticket.
+Zum Schluss: Fasse dem Mieter zusammen, was du festgestellt hast und was als Nächstes passiert. Schicke dann das Ticket mit allen Feldern an das Tool create_ticket. Wenn find_contractor eine Firma geliefert hat, setze match_token und contractor_id genau auf die Werte aus dieser Antwort.
 ```
 
 ### 9.2 Felder des Tools create_ticket
@@ -213,4 +216,17 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - Kein echter API-Key im Code oder in der Historie (Mazed, Apify, Olostep, xAI, OpenAI, Anthropic, GitHub, AWS). Nichts muss bei einem Anbieter rotiert werden.
 - Einziger Treffer: das Test-Passwort `test…` in `tests/test_api.py` (Commit `2f75b88` und Folgecommits). Das ist eine Attrappe für den automatischen Test, kein Zugang zu einem Dienst.
 - `.env` steht in `.gitignore`, `.env.example` hat leere Platzhalter für `TICKET_API_KEY`, `DASHBOARD_PASSWORD`, `APIFY_TOKEN`, `OLOSTEP_API_KEY`, `MAZED_API_KEY`. `scripts/check-secrets.py` ist grün. gitleaks und trufflehog sind auf dieser Maschine nicht installiert; geprüft wurde jeder Dateiinhalt jedes Commits mit denselben Mustern.
+
+18.12.2026, find-contractor (Grok Build):
+- Neuer Endpunkt `POST /api/find-contractor`, gleicher API-Schlüssel wie `POST /api/tickets`. Eingabe: kategorie, adresse, dringlichkeit, art. Ausgabe: Name, Telefon, Notdienst und ein Satz zur Rückmeldung (Notfall: innerhalb von 2 Stunden, dringend: heute, normal: innerhalb von 2 Werktagen). Ohne passenden Stammhandwerker `found: false` und ein Satz, den der Agent sagen soll. Es wird keine Firma erfunden.
+- Notfälle (Art Notfall oder Dringlichkeit Notfall) bevorzugen einen Stammhandwerker mit Notdienst, sonst dieselbe Zuordnung wie bisher.
+- Die Antwort enthält `match_token` und `contractor_id`. `create_ticket` nimmt beides optional. Dann wird genau diese Firma zugewiesen und im Ticket als „informiert“ markiert, sichtbar in der Ticket-Detailseite. Ohne Token bleibt die bisherige Zuordnung, dann ohne „informiert“.
+- Bezirk aus der Wiener PLZ (1100 ist der 10.) oder aus einer Angabe wie „10., …“.
+- Beispielfirmen ergänzt: Tischlerei Leitner, Glaserei Sommer, Rohrfix Zehn (10. Bezirk, ohne Notdienst), Sanitär Kovacs (10. bis 12., mit Notdienst).
+
+18.12.2026, Mazed-Dateien, Demo, Wissensquellen (Grok Build):
+- Prompt in 9.1 und `mazed/agent-prompt.md`: der Agent ruft mitten im Call `find_contractor` auf und sagt dem Mieter den Satz aus der Antwort. `create_ticket` bekommt `match_token` und `contractor_id`.
+- `mazed/tool-find-contractor.json` neu. `mazed/tool-create-ticket.json` um die beiden optionalen Felder ergänzt. Die Webhook-Adresse ist noch der Platzhalter `<APP-ADRESSE>`, der Schlüssel steht nicht in der Datei.
+- `scripts/demo.py` ruft bei allen drei Beispielen zuerst find-contractor auf, dann create_ticket.
+- Junkers-Quelle in `mazed/knowledge-sources.txt`: die Fehlercode-Suche von Bosch Home Comfort (Junkers gehört zu Bosch). Ein echter Olostep- oder Apify-Lauf ist nicht gelaufen, weil auf dieser Maschine kein Key liegt. Die Tests bleiben gegen den lokalen Fake-Server.
 

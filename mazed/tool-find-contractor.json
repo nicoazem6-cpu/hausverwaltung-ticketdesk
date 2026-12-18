@@ -1,0 +1,37 @@
+{
+  "name": "find_contractor",
+  "description": "Sucht während des Calls den zuständigen Stammhandwerker. Einmal aufrufen, sobald Adresse, Kategorie, Dringlichkeit und Art feststehen, und bevor dem Mieter gesagt wird, wer kommt. Die Antwort enthält entweder eine echte Firma oder found=false. Niemals eine Firma, Telefonnummer oder Uhrzeit ergänzen, die nicht in der Antwort steht. Den Satz im Feld satz dem Mieter sagen. match_token und contractor_id später unverändert an create_ticket geben.",
+  "webhook": {
+    "method": "POST",
+    "url": "https://<APP-ADRESSE>/api/find-contractor",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-API-Key": "<Wert von TICKET_API_KEY, wird nur in Mazed eingetragen, nie im Repo>"
+    }
+  },
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "kategorie": {
+        "type": "string",
+        "enum": ["Heizung", "Wasser", "Strom", "Fenster/Türen", "Sonstiges"],
+        "description": "Heizung und Wasser gehen an Sanitär, Strom an Elektro, Fenster/Türen an Tischler. Sonstiges wird nicht zugeordnet."
+      },
+      "adresse": {
+        "type": "string",
+        "description": "Straße, Hausnummer und PLZ, z. B. 'Quellenstraße 1, 1100 Wien'. 1100 ist der 10. Bezirk. Auch '10., ...' wird verstanden."
+      },
+      "dringlichkeit": {
+        "type": "string",
+        "enum": ["Notfall", "dringend", "normal"],
+        "description": "Bestimmt den Satz zur Rückmeldung: Notfall innerhalb von 2 Stunden, dringend heute, normal innerhalb von 2 Werktagen. Bei Notfall wird eine Firma mit Notdienst bevorzugt."
+      },
+      "art": {
+        "type": "string",
+        "enum": ["Kleinreparatur", "größere Arbeit"],
+        "description": "Kleinreparatur oder größere Arbeit. Ob es ein Notfall ist, steht in dringlichkeit."
+      }
+    },
+    "required": ["kategorie", "adresse", "dringlichkeit", "art"]
+  }
+}
