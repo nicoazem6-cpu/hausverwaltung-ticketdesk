@@ -1,6 +1,6 @@
 {
   "name": "create_ticket",
-  "description": "Legt am Ende des Calls ein Schadensticket in der Hausverwaltungs-App an. Einmal pro Call aufrufen, nachdem der Mieter die Zusammenfassung gehört hat. Wenn etwas nicht erkennbar war, den Prüfpunkt mit Status 'nicht erkennbar' melden, nie raten.",
+  "description": "Legt am Ende des Calls ein Schadensticket in der Hausverwaltungs-App an. Einmal pro Call aufrufen, nachdem der Mieter die Zusammenfassung gehört hat. Wenn etwas nicht erkennbar war, den Prüfpunkt mit Status 'nicht erkennbar' melden, nie raten. Wurde vorher find_contractor aufgerufen, dieselben Werte für kategorie, adresse, dringlichkeit und art verwenden, dann wird genau die dort genannte Firma zugewiesen.",
   "webhook": {
     "method": "POST",
     "url": "https://<APP-ADRESSE>/api/tickets",
@@ -61,7 +61,7 @@
           "Kleinreparatur",
           "größere Arbeit"
         ],
-        "description": "Entscheidet die Zuordnung. Notfälle und Kleinreparaturen gehen an den Stammhandwerker. Größere, planbare Arbeiten zusätzlich an zwei weitere Firmen mit Angebotsanfrage."
+        "description": "Kleinreparatur oder größere, planbare Arbeit. Ein Notfall wird über dringlichkeit = Notfall gemeldet und geht immer direkt an den Stammhandwerker mit Notdienst, ohne Angebotsvergleich."
       },
       "geraet": {
         "type": "string",

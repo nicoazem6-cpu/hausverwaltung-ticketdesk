@@ -1,28 +1,27 @@
-# Render Blueprint: one web service plus a persistent disk for the SQLite file.
-# The persistent disk requires a paid instance type. Free instances lose their files on restart.
+# Render Blueprint, FREE plan.
+# Limits of the free plan (see https://render.com/docs/free):
+#  - no persistent disk: the SQLite file is lost on every spin-down (15 min without requests), restart and redeploy
+#  - the first request after a spin-down takes about a minute
+# Because of that, example data is loaded automatically whenever the database is empty (SEED_DEMO=1).
 services:
   - type: web
     name: hausverwaltung
     runtime: python
-    plan: starter   # cheapest paid plan, needed for the disk
+    plan: free
     region: frankfurt   # EU region, tenant data should not leave the EU
     buildCommand: "true"
     startCommand: python3 app.py
     healthCheckPath: /healthz
-    disk:
-      name: daten
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.3"
       - key: HOST
         value: 0.0.0.0
       - key: DB_PATH
-        value: /var/data/hausverwaltung.db
+        value: /tmp/hausverwaltung.db
       - key: SEED_DEMO
-        value: "0"
+        value: "1"
       - key: TICKET_API_KEY
-        generateValue: true
+        sync: false   # Render asks for the value when the Blueprint is created
       - key: DASHBOARD_PASSWORD
-        generateValue: true
+        sync: false

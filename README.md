@@ -106,6 +106,14 @@ Optional: `top`, `name`, `telefon`, `sprache`, `kategorie`, `gewerk`, `bezirk`, 
 Send the secret in header `X-API-Key` (or `Authorization: Bearer ...`). Answers `201` with id, status, assigned firm,
 number of drafts and the tenant status page URL, or `422` with a list of errors.
 
+### `POST /api/find-contractor`
+
+Called by the agent before the ticket. Input: `kategorie`, `adresse`, `dringlichkeit`, `art`. Output: `gefunden`, `firma`
+(`name`, `telefon`, `notdienst`), `gewerk`, `rueckmeldung` (emergency: within 2 hours, urgent: today, normal: within 2 working days), `hinweis`.
+If no preferred contractor fits, it answers `gefunden: false` with the reason. It uses the same selection code as the ticket routing,
+so `create_ticket` with the same input assigns exactly that firm. Tool definition: `mazed/tool-find-contractor.json`.
+An emergency (`dringlichkeit` = Notfall) always goes straight to a preferred contractor with on-call service, whatever `art` says.
+
 ## Configuration (`.env` locally, environment variables on the host)
 
 | Variable | Meaning |
@@ -117,8 +125,10 @@ number of drafts and the tenant status page URL, or `422` with a list of errors.
 
 ## Deploy
 
-`render.yaml` describes a Render web service with a persistent 1 GB disk for the SQLite file. Create it via
-Render "New, Blueprint". Render generates `TICKET_API_KEY` and `DASHBOARD_PASSWORD`; read them under Environment.
+`render.yaml` describes a Render web service on the **free plan** (region Frankfurt). Create it via Render "New, Blueprint"
+and enter `TICKET_API_KEY` and `DASHBOARD_PASSWORD` when asked. Step by step guide: `docs/DEPLOY-RENDER.md`.
+The free plan has no persistent disk: the database is empty after every spin-down, restart or deploy, so the example data is loaded
+automatically on start (`SEED_DEMO=1`). The service sleeps after 15 minutes without requests, the first request afterwards takes about a minute.
 
 ## Known limits
 

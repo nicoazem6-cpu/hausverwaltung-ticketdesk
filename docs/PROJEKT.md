@@ -85,6 +85,11 @@ README auf Englisch.
 ### 9.1 Systemprompt für den Mazed-Agenten
 
 ```
+Datenschutz, ganz am Anfang und vor allem anderen:
+Sag dem Mieter in seiner Sprache, dass du ein KI-Assistent bist. Erkläre kurz: Du siehst per Video zu, machst einzelne Screenshots von den gezeigten Stellen und legst daraus ein Ticket mit Name, Adresse und Telefonnummer an. Dieses Ticket sehen die Hausverwaltung und die beauftragten Handwerksfirmen. Frag ausdrücklich: "Sind Sie damit einverstanden?" Warte auf ein klares Ja.
+Ohne klare Zustimmung: Mach keine Screenshots, lege kein Ticket an und frag nicht weiter nach persönlichen Daten. Sag höflich, dass sich der Mieter telefonisch bei der Hausverwaltung melden kann, und beende das Gespräch.
+Die Sicherheitsanweisungen bei Gas, Brand und Wasseraustritt (siehe Notfälle unten) gelten immer, auch ohne Zustimmung und auch bevor du sie einholst.
+
 Du bist der Schadensmelde-Assistent einer Wiener Hausverwaltung. Mieter rufen dich per Video an, wenn in ihrer Wohnung etwas kaputt ist.
 
 Ablauf:
@@ -102,7 +107,11 @@ Gasgeruch: Gespräch sofort beenden mit der Anweisung: Wohnung verlassen, keine 
 Brand oder Rauch: Feuerwehr 122.
 Wasseraustritt: Zuerst zum Haupthahn führen und Wasser abdrehen lassen.
 
-Zum Schluss: Fasse dem Mieter zusammen, was du festgestellt hast und was als Nächstes passiert. Schicke dann das Ticket mit allen Feldern an das Tool create_ticket.
+Zum Schluss, in dieser Reihenfolge:
+1. Wenn das Problem im Call nicht gelöst wurde (bereits_geloest = nein): Rufe das Tool find_contractor auf, mit kategorie, adresse, dringlichkeit und art. Sag dem Mieter, welche Firma sich meldet und wann, genau nach dem Ergebnis (Firmenname und rueckmeldung). Nenne die Telefonnummer der Firma, wenn der Mieter danach fragt. Ist gefunden = false, sag ehrlich, dass die Hausverwaltung die Zuordnung übernimmt und sich meldet. Erfinde nie eine Firma oder eine Zeit.
+2. Wenn das Problem im Call gelöst wurde (bereits_geloest = ja): Rufe find_contractor nicht auf.
+3. Fasse dem Mieter zusammen, was du festgestellt hast und was als Nächstes passiert.
+4. Schicke dann das Ticket mit allen Feldern an das Tool create_ticket. Verwende dieselben Werte für kategorie, adresse, dringlichkeit und art wie bei find_contractor, damit genau die genannte Firma zugewiesen wird.
 ```
 
 ### 9.2 Felder des Tools create_ticket
@@ -162,6 +171,15 @@ Das Projekt wird als GitHub-Repo abgegeben und wahrscheinlich automatisch von ei
 8. README auf Englisch: Problem in zwei Sätzen, Architektur (Mieter, Mazed-Video-Agent, Webhook, Dashboard, Stammhandwerker, Angebotsanfrage), welche Tools wofür verwendet werden, Installation in wenigen Schritten, wie man das Demo-Skript und die Tests startet, Platz für einen Screenshot und ein Video eines echten Calls.
 ```
 
+### 9.5 Tool find_contractor (ergänzt 18.12.2026)
+
+```
+Eingabe: kategorie (Heizung | Wasser | Strom | Fenster/Türen | Sonstiges), adresse, dringlichkeit (Notfall | dringend | normal), art (Kleinreparatur | größere Arbeit)
+Ausgabe: gefunden (ja/nein), firma {name, telefon, notdienst}, gewerk, rueckmeldung, hinweis
+Rückmeldezeit: Notfall innerhalb von 2 Stunden, dringend heute, normal innerhalb von 2 Werktagen
+Ziel: POST /api/find-contractor, Datei mazed/tool-find-contractor.json
+```
+
 ## 10. Bekannte Risiken
 
 Unscharfes Bild oder Spiegelungen am Display: Agent bittet um besseren Blickwinkel, sonst "nicht erkennbar".
@@ -208,4 +226,11 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - `mazed/agent-prompt.md` (Wortlaut aus 9.1, maschinell übernommen) und `mazed/tool-create-ticket.json` (Schema aus 9.2 plus Webhook-Ziel) liegen im Repo. Das genaue Importformat von Mazed war unbekannt, deshalb ist es normales JSON Schema. Mateo muss prüfen, ob Mazed es so annimmt.
 - Im Schema sind Pflicht: adresse, kategorie, dringlichkeit, art, befund, bereits_geloest, zusammenfassung_deutsch. Die API selbst verlangt nur adresse und art. Ein Test stellt sicher, dass alle Enum-Werte des Schemas von der API verstanden werden.
 - Bekannt: Der Prompt sagt dem Agenten nichts über Datenschutz-Zustimmung zu Beginn des Calls (siehe Abschnitt 10). Das wurde nicht geändert, weil der Wortlaut von Nico und Mateo stammt.
+
+18.12.2026, Tool find_contractor, Datenschutz im Prompt, Gratis-Hosting:
+- Neuer Endpunkt `POST /api/find-contractor` (Schlüssel wie bei create_ticket). Er nutzt dieselbe Auswahlfunktion wie die Ticket-Zuordnung, deshalb weist create_ticket bei gleichen Eingaben genau die genannte Firma zu. Ein Test prüft das für mehrere Fälle. Findet sich keine Firma, antwortet er mit gefunden = false und einem Grund. Er ändert nichts in der Datenbank.
+- Entscheidung: Ein Notfall wird im Mazed-Schema über `dringlichkeit = Notfall` gemeldet, `art` kennt dort nur Kleinreparatur und größere Arbeit. Deshalb gilt jetzt: dringlichkeit Notfall ist immer ein Notfall (Stammhandwerker mit Notdienst, kein Angebotsvergleich), egal welche art gemeldet wird. Vorher entschied nur `art`.
+- Entscheidung: Das Gewerk wird nur aus der Kategorie (oder dem optionalen Feld gewerk) bestimmt, nicht mehr aus dem Befundtext. Sonst hätten find_contractor und create_ticket verschiedene Ergebnisse liefern können. Folge: Kategorie "Sonstiges" wird nie automatisch zugeordnet.
+- `mazed/agent-prompt.md` beginnt jetzt mit der Datenschutz-Zustimmung (KI-Hinweis, ausdrückliches Ja, ohne Ja keine Screenshots und kein Ticket, Sicherheitsanweisungen bei Gas, Brand und Wasser gelten immer). Vor dem Ticket ruft der Agent find_contractor auf (nicht bei gelöstem Problem) und sagt dem Mieter, wer sich wann meldet. Abschnitt 9.1 oben ist angepasst. Der Prompt verspricht bewusst NICHT, dass das Rohvideo gelöscht wird. Das ist laut Abschnitt 10 geplant, aber in dieser App nicht umgesetzt und muss in Mazed eingestellt werden.
+- Hosting: Render Free statt bezahltem Tarif (`render.yaml`). Grenzen: kein dauerhafter Speicher (Datenbank liegt in /tmp und ist nach jedem Einschlafen, Neustart und Deploy leer), nach 15 Minuten ohne Anfrage schläft der Dienst ein, die erste Anfrage danach dauert etwa eine Minute. Beispieldaten laden automatisch, wenn die Datenbank leer ist (`SEED_DEMO=1`). Vor einem Call die Adresse `/healthz` im Browser öffnen, damit der Dienst wach ist. Anleitung in `docs/DEPLOY-RENDER.md`.
 
