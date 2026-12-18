@@ -1,0 +1,75 @@
+{
+  "name": "find_contractor",
+  "description": "Fragt VOR dem Ticket ab, welche Stammhandwerker-Firma sich um den Fall kümmert und wann sie sich meldet. Nur aufrufen, wenn das Problem im Call nicht gelöst wurde (bereits_geloest = nein). Danach dem Mieter sagen, wer sich wann meldet. Bei gefunden = false nie eine Firma erfinden, sondern sagen, dass die Hausverwaltung die Zuordnung übernimmt. Das spätere create_ticket weist genau diese Firma zu.",
+  "webhook": {
+    "method": "POST",
+    "url": "https://<APP-ADRESSE>/api/find-contractor",
+    "headers": {
+      "Content-Type": "application/json",
+      "X-API-Key": "<Wert von TICKET_API_KEY, wird nur in Mazed eingetragen, nie im Repo>"
+    }
+  },
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "kategorie": {
+        "type": "string",
+        "enum": [
+          "Heizung",
+          "Wasser",
+          "Strom",
+          "Fenster/Türen",
+          "Sonstiges"
+        ],
+        "description": "Dieselbe Kategorie wie später in create_ticket."
+      },
+      "adresse": {
+        "type": "string",
+        "description": "Straße und Hausnummer mit PLZ, z. B. 'Beispielgasse 3, 1030 Wien'. Die PLZ bestimmt den Bezirk."
+      },
+      "dringlichkeit": {
+        "type": "string",
+        "enum": [
+          "Notfall",
+          "dringend",
+          "normal"
+        ],
+        "description": "Bestimmt die Rückmeldezeit: Notfall 2 Stunden, dringend heute, normal 2 Werktage."
+      },
+      "art": {
+        "type": "string",
+        "enum": [
+          "Kleinreparatur",
+          "größere Arbeit"
+        ],
+        "description": "Kleinreparatur oder größere, planbare Arbeit. Ein Notfall wird über dringlichkeit = Notfall gemeldet und geht immer direkt an den Stammhandwerker mit Notdienst, ohne Angebotsvergleich."
+      }
+    },
+    "required": [
+      "kategorie",
+      "adresse",
+      "dringlichkeit",
+      "art"
+    ]
+  },
+  "response": {
+    "beispiel_gefunden": {
+      "gefunden": true,
+      "firma": {
+        "name": "Haustechnik Berger GmbH",
+        "telefon": "+43 1 555 01 10",
+        "notdienst": true
+      },
+      "gewerk": "Sanitär",
+      "rueckmeldung": "innerhalb von 2 Stunden",
+      "hinweis": ""
+    },
+    "beispiel_nicht_gefunden": {
+      "gefunden": false,
+      "firma": null,
+      "gewerk": "Sanitär",
+      "rueckmeldung": null,
+      "hinweis": "Kein passender Stammhandwerker für Sanitär im Bezirk 21 gefunden."
+    }
+  }
+}

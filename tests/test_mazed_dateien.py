@@ -11,6 +11,29 @@ class MazedDateien(unittest.TestCase):
             self.tool = json.load(f)
         self.props = self.tool["parameters"]["properties"]
 
+    def test_prompt_beginnt_mit_datenschutz_und_ruft_find_contractor_vor_dem_ticket(self):
+        with open(os.path.join(ROOT, "mazed", "agent-prompt.md"), encoding="utf-8") as f:
+            text = f.read()
+        self.assertTrue(text.startswith("Datenschutz"))
+        self.assertLess(text.index("Datenschutz"), text.index("Ablauf:"))
+        self.assertIn("einverstanden", text)
+        ende = text[text.index("Zum Schluss"):]
+        self.assertLess(ende.index("find_contractor"), ende.index("create_ticket"))
+        self.assertIn("nicht auf", ende)  # bei gelöstem Problem nicht aufrufen
+        self.assertIn("gefunden = false", ende)
+
+    def test_find_contractor_tool_ist_vollstaendig(self):
+        with open(os.path.join(ROOT, "mazed", "tool-find-contractor.json"), encoding="utf-8") as f:
+            t = json.load(f)
+        self.assertEqual(t["name"], "find_contractor")
+        self.assertTrue(t["webhook"]["url"].endswith("/api/find-contractor"))
+        self.assertEqual(set(t["parameters"]["required"]), {"kategorie", "adresse", "dringlichkeit", "art"})
+        p = t["parameters"]["properties"]
+        self.assertEqual(p["kategorie"]["enum"], self.props["kategorie"]["enum"])
+        self.assertEqual(p["art"]["enum"], self.props["art"]["enum"])
+        self.assertEqual(p["dringlichkeit"]["enum"], self.props["dringlichkeit"]["enum"])
+        self.assertNotIn("testkey", json.dumps(t))
+
     def test_prompt_vorhanden_und_nennt_notfallnummern(self):
         with open(os.path.join(ROOT, "mazed", "agent-prompt.md"), encoding="utf-8") as f:
             text = f.read()

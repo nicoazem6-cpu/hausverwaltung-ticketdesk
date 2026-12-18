@@ -352,6 +352,41 @@ def mail_bauen(t, firma, base):
     return betreff, "\n".join(z)
 
 
+RUECKMELDUNG = {"Notfall": "innerhalb von 2 Stunden", "dringend": "heute", "normal": "innerhalb von 2 Werktagen"}
+
+
+def art_effektiv(art, dringlichkeit):
+    """Ein Notfall geht immer direkt an den Stammhandwerker, egal wie art gemeldet wurde.
+    Im Mazed-Schema gibt es art nur als Kleinreparatur oder groessere Arbeit, der Notfall steckt in dringlichkeit."""
+    return "notfall" if dringlichkeit == "Notfall" else art
+
+
+def gewerk_ermitteln(kategorie, gewerk=""):
+    """Eine einzige Regel fuer find-contractor und create_ticket, damit beide dieselbe Firma waehlen."""
+    return (gewerk or "").strip() or gewerk_von(kategorie) or ""
+
+
+def waehle_stamm(db, gewerk, tokens, art):
+    """Gibt (firma_oder_None, hinweis) zurueck. Notfall verlangt einen Stammhandwerker mit Notdienst."""
+    stamm = [f for f in db.execute("SELECT * FROM firmen ORDER BY id").fetchall()
+             if f["stamm"] and gewerk_von(f["gewerk"]) == gewerk]
+    bz = ", ".join(sorted(tokens, key=lambda x: (len(x), x))) or "unbekannt"
+    if art == "notfall":
+        im_bezirk = [f for f in stamm if f["notdienst"] and firma_deckt_bezirk(f, tokens)]
+        if im_bezirk:
+            return im_bezirk[0], ""
+        mit_notdienst = [f for f in stamm if f["notdienst"]]
+        if mit_notdienst:
+            return mit_notdienst[0], (f"Stammhandwerker mit Notdienst liegt nicht im erkannten Bezirk "
+                                      f"(Bezirk {bz}). Bitte telefonisch klären.")
+        return None, f"Kein Stammhandwerker mit Notdienst für {gewerk} hinterlegt."
+    im_bezirk = [f for f in stamm if firma_deckt_bezirk(f, tokens)]
+    if im_bezirk:
+        return im_bezirk[0], ""
+    hinweis = "" if tokens else "Kein Bezirk bzw. keine PLZ erkannt. "
+    return None, hinweis + f"Kein passender Stammhandwerker für {gewerk} im Bezirk {bz} gefunden."
+
+
 def zuordnen(db, ticket_id, base):
     """Weist Firma zu und erzeugt ggf. Anfrage-Entwuerfe. Gibt Hinweistext zurueck."""
     t = db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
@@ -372,7 +407,7 @@ def zuordnen(db, ticket_id, base):
         db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
         return hinweis
 
-    gew = t["gewerk"] or gewerk_von(t["kategorie"]) or gewerk_von(t["befund"])
+    gew = gewerk_ermitteln(t["kategorie"], t["gewerk"])
     if gew and gew != t["gewerk"]:
         db.execute("UPDATE tickets SET gewerk=? WHERE id=?", (gew, ticket_id))
     if not gew:
@@ -383,36 +418,18 @@ def zuordnen(db, ticket_id, base):
     tokens = ticket_bezirk(t["adresse"], t["bezirk"])
     firmen = db.execute("SELECT * FROM firmen ORDER BY id").fetchall()
     passend = [f for f in firmen if gewerk_von(f["gewerk"]) == gew]
-    stamm = [f for f in passend if f["stamm"]]
-    hinweise = []
-    gewaehlt = None
-    notfall = t["art"] == "notfall"
-
-    if notfall:
-        stufe1 = [f for f in stamm if f["notdienst"] and firma_deckt_bezirk(f, tokens)]
-        stufe2 = [f for f in stamm if f["notdienst"]]
-        if stufe1:
-            gewaehlt = stufe1[0]
-        elif stufe2:
-            gewaehlt = stufe2[0]
-            hinweise.append(f"Stammhandwerker mit Notdienst liegt nicht im erkannten Bezirk "
-                            f"(Bezirk {', '.join(sorted(tokens, key=int)) or 'unbekannt'}). Bitte telefonisch klären.")
-    else:
-        stufe1 = [f for f in stamm if firma_deckt_bezirk(f, tokens)]
-        if stufe1:
-            gewaehlt = stufe1[0]
-
-    if not gewaehlt:
-        if not tokens:
-            hinweise.append("Kein Bezirk bzw. keine PLZ erkannt.")
-        hinweise.append(f"Kein passender Stammhandwerker für {gew} gefunden. Bitte manuell zuweisen.")
+    art = art_effektiv(t["art"], t["dringlichkeit"])
+    gewaehlt, hinweis_stamm = waehle_stamm(db, gew, tokens, art)
+    hinweise = [hinweis_stamm] if hinweis_stamm else []
 
     if gewaehlt:
         db.execute("UPDATE tickets SET firma_id=? WHERE id=?", (gewaehlt["id"], ticket_id))
-        if t["art"] in ("notfall", "kleinreparatur"):
+        if art in ("notfall", "kleinreparatur"):
             db.execute("UPDATE tickets SET status='Firma beauftragt' WHERE id=?", (ticket_id,))
+    elif hinweis_stamm:
+        hinweise.append("Bitte manuell zuweisen.")
 
-    if t["art"] == "groessere_arbeit":
+    if art == "groessere_arbeit":
         t = db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
         kand = [f for f in passend if not gewaehlt or f["id"] != gewaehlt["id"]]
         kand.sort(key=lambda f: (not firma_deckt_bezirk(f, tokens), f["id"]))
@@ -431,7 +448,7 @@ def zuordnen(db, ticket_id, base):
 
 
 def ticket_anlegen(db, c, base, erstellt=None):
-    gew = c["gewerk"] or gewerk_von(c["kategorie"]) or gewerk_von(c["befund"]) or ""
+    gew = gewerk_ermitteln(c["kategorie"], c["gewerk"])
     cur = db.execute(
         """INSERT INTO tickets (token, erstellt, adresse, top, name, telefon, sprache, kategorie,
            gewerk, bezirk, art, dringlichkeit, befund, geraet, fehlercode, pruefpunkte, fotos,
@@ -1040,14 +1057,72 @@ def post_import(h, db):
 
 # ---------------------------------------------------------------- API
 
+def api_key_ok(h):
+    if not API_KEY:
+        return True
+    gesendet = h.headers.get("X-API-Key", "")
+    if not gesendet:
+        auth = h.headers.get("Authorization", "")
+        gesendet = auth[7:] if auth.lower().startswith("bearer ") else ""
+    return hmac.compare_digest(gesendet, API_KEY)
+
+
+def api_find_contractor(h, db):
+    """Sagt dem Agenten, wer sich meldet und wann. Nutzt dieselbe Auswahl wie die Ticket-Zuordnung."""
+    if not api_key_ok(h):
+        return h.json({"fehler": ["API-Schlüssel fehlt oder falsch (Header X-API-Key oder Authorization: Bearer)."]}, 401)
+    try:
+        d = json.loads(h.body(64 * 1024).decode("utf-8"))
+    except Exception:
+        return h.json({"fehler": ["Body ist kein gültiges JSON."]}, 400)
+    if not isinstance(d, dict):
+        return h.json({"fehler": ["Der Body muss ein JSON-Objekt sein."]}, 422)
+    fehler = []
+    adresse = _s(d.get("adresse"), 300)
+    if not adresse:
+        fehler.append("adresse fehlt.")
+    kategorie = _s(d.get("kategorie"), 200)
+    gewerk_angabe = _s(d.get("gewerk"), 100)
+    if not kategorie and not gewerk_angabe:
+        fehler.append("kategorie fehlt.")
+    art = art_von(d.get("art"))
+    if not art:
+        fehler.append("art fehlt oder ist ungültig (erlaubt: kleinreparatur, notfall, groessere_arbeit).")
+    if d.get("dringlichkeit") in (None, ""):
+        dringlichkeit = "Notfall" if art == "notfall" else "normal"
+    else:
+        dringlichkeit = dringlichkeit_von(d.get("dringlichkeit"))
+        if not dringlichkeit:
+            fehler.append("dringlichkeit ungültig (erlaubt: Notfall, dringend, normal).")
+    if fehler:
+        return h.json({"fehler": fehler}, 422)
+
+    gewerk = gewerk_ermitteln(kategorie, gewerk_angabe)
+    antwort = {"gefunden": False, "firma": None, "gewerk": gewerk or None,
+               "rueckmeldung": RUECKMELDUNG[dringlichkeit], "hinweis": ""}
+    if not gewerk:
+        antwort["hinweis"] = (f"Zur Kategorie '{kategorie}' gibt es keinen automatisch zuordenbaren Stammhandwerker. "
+                              "Die Hausverwaltung übernimmt die Zuordnung.")
+        antwort["rueckmeldung"] = None
+        return h.json(antwort)
+    art = art_effektiv(art, dringlichkeit)
+    firma, hinweis = waehle_stamm(db, gewerk, ticket_bezirk(adresse, _s(d.get("bezirk"), 100)), art)
+    antwort["hinweis"] = hinweis
+    if not firma:
+        antwort["rueckmeldung"] = None
+        return h.json(antwort)
+    antwort["gefunden"] = True
+    antwort["firma"] = {"name": firma["name"], "telefon": firma["telefon"], "notdienst": bool(firma["notdienst"])}
+    if art == "groessere_arbeit":
+        antwort["hinweis"] = (hinweis + " " if hinweis else "") + (
+            "Größere Arbeit: Zusätzlich werden zwei weitere Firmen um ein Angebot gebeten. "
+            "Versendet wird erst nach Freigabe durch die Hausverwaltung.")
+    h.json(antwort)
+
+
 def api_ticket_anlegen(h, db):
-    if API_KEY:
-        gesendet = h.headers.get("X-API-Key", "")
-        if not gesendet:
-            auth = h.headers.get("Authorization", "")
-            gesendet = auth[7:] if auth.lower().startswith("bearer ") else ""
-        if not hmac.compare_digest(gesendet, API_KEY):
-            return h.json({"fehler": ["API-Schlüssel fehlt oder falsch (Header X-API-Key oder Authorization: Bearer)."]}, 401)
+    if not api_key_ok(h):
+        return h.json({"fehler": ["API-Schlüssel fehlt oder falsch (Header X-API-Key oder Authorization: Bearer)."]}, 401)
     laenge = int(h.headers.get("Content-Length") or 0)
     if laenge > 1024 * 1024:
         return h.json({"fehler": ["Body zu groß (max. 1 MB)."]}, 413)
@@ -1091,6 +1166,7 @@ for _m, _p, _f in [
     ("POST", r"/firmen/(\d+)", post_firma_bearbeiten),
     ("POST", r"/firmen/(\d+)/stamm", post_firma_stamm),
     ("POST", r"/api/tickets", api_ticket_anlegen),
+    ("POST", r"/api/find-contractor", api_find_contractor),
 ]:
     ROUTES.append((_m, re.compile(_p), _f))
 
@@ -1170,7 +1246,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.statisch(path[len("/static/"):], STATIC_DIR)
         if method == "GET" and path.startswith("/demo/"):
             return self.statisch(path[len("/demo/"):], DEMO_DIR)
-        oeffentlich = path == "/api/tickets" or path.startswith("/status/")
+        oeffentlich = path.startswith("/api/") or path.startswith("/status/")
         if DASHBOARD_PASSWORD and not oeffentlich and not self.passwort_ok():
             return self.senden("Anmeldung erforderlich", "text/plain; charset=utf-8", 401,
                                {"WWW-Authenticate": 'Basic realm="Hausverwaltung", charset="UTF-8"'})
