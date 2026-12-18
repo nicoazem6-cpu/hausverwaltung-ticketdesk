@@ -112,6 +112,14 @@
         ],
         "description": "ja, wenn das Problem im Call gelöst wurde"
       },
+      "match_token": {
+        "type": "string",
+        "description": "match_token aus find_contractor. Damit wird genau diese Firma zugewiesen und als informiert markiert. Weglassen, wenn find_contractor keine Firma gefunden hat."
+      },
+      "contractor_id": {
+        "type": "integer",
+        "description": "contractor_id aus find_contractor. Wird benutzt, wenn match_token fehlt. Nicht selbst ausdenken."
+      },
       "zusammenfassung_deutsch": {
         "type": "string",
         "description": "Kurze Zusammenfassung auf Deutsch, unabhängig von der Sprache des Mieters"

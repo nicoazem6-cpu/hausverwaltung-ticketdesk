@@ -112,8 +112,9 @@ class Skripte(Basis):
                 text = f.read()
             self.assertIn("# Vaillant", text)
             self.assertIn("# Viessmann", text)
+            self.assertIn("# Junkers", text)
             self.assertIn("F.28", text)
-            self.assertIn("Junkers", r.stderr)  # Warnung: keine Junkers-Quelle hinterlegt
+            self.assertNotIn("Fuer Junkers", r.stderr)
         finally:
             if vorher is None:
                 if os.path.exists(ziel):
