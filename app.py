@@ -96,7 +96,14 @@ CREATE TABLE IF NOT EXISTS tickets (
   zusammenfassung TEXT NOT NULL DEFAULT '',
   firma_id INTEGER REFERENCES firmen(id),
   status TEXT NOT NULL DEFAULT 'neu',
-  hinweis TEXT NOT NULL DEFAULT ''
+  hinweis TEXT NOT NULL DEFAULT '',
+  informiert INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS contractor_matches (
+  token TEXT PRIMARY KEY,
+  firma_id INTEGER NOT NULL REFERENCES firmen(id),
+  erstellt TEXT NOT NULL,
+  verwendet INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS anfragen (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -164,7 +171,13 @@ def ticket_bezirk(adresse, bezirk_angabe):
     if bezirk_angabe:
         return bezirk_tokens(bezirk_angabe)
     m = re.search(r"\b(\d{4})\b", adresse or "")
-    return bezirk_tokens(m.group(1)) if m else set()
+    if m:
+        return bezirk_tokens(m.group(1))
+    # Ohne PLZ: "10., Simmeringer Hauptstraße" meint den 10. Bezirk, nicht die Hausnummer.
+    m = re.search(r"(?:^|[\s,])(\d{1,2})\s*\.", adresse or "")
+    if m and 1 <= int(m.group(1)) <= 23:
+        return {str(int(m.group(1)))}
+    return set()
 
 
 def firma_deckt_bezirk(firma, tokens):
@@ -175,6 +188,24 @@ def firma_deckt_bezirk(firma, tokens):
 
 def ist_notfall(t):
     return t["art"] == "notfall" or t["dringlichkeit"] == "Notfall"
+
+
+REAKTION = {
+    "Notfall": "innerhalb von 2 Stunden",
+    "dringend": "heute",
+    "normal": "innerhalb von 2 Werktagen",
+}
+
+
+def reaktionszeit_satz(dringlichkeit, name):
+    phrase = REAKTION.get(dringlichkeit, REAKTION["normal"])
+    return f"Der Stammhandwerker {name} meldet sich {phrase}."
+
+
+KEIN_STAMM = ("Für dieses Gewerk und diesen Bezirk ist kein Stammhandwerker hinterlegt. "
+              "Sagen Sie dem Mieter, dass sich die Hausverwaltung meldet. Nennen Sie keine Firma.")
+KEIN_GEWERK = ("Die Kategorie lässt sich keinem Gewerk zuordnen. Es gibt deshalb keinen Stammhandwerker. "
+               "Sagen Sie dem Mieter, dass sich die Hausverwaltung meldet. Nennen Sie keine Firma.")
 
 
 def gueltige_url(u):
@@ -313,6 +344,9 @@ def validiere_ticket(d):
         if p.get("foto") and p["foto"] not in sauber and len(sauber) < 20:
             sauber.append(p["foto"])
     c["fotos"] = sauber
+    c["match_token"] = _s(d.get("match_token"), 80)
+    cid = d.get("contractor_id")
+    c["contractor_id"] = None if cid in (None, "") else cid
     return c, fehler
 
 
@@ -352,42 +386,12 @@ def mail_bauen(t, firma, base):
     return betreff, "\n".join(z)
 
 
-def zuordnen(db, ticket_id, base):
-    """Weist Firma zu und erzeugt ggf. Anfrage-Entwuerfe. Gibt Hinweistext zurueck."""
-    t = db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
-    if t["status"] == "erledigt":
-        return "Ticket ist erledigt, keine Zuordnung."
-    freigegeben = db.execute(
-        "SELECT COUNT(*) FROM anfragen WHERE ticket_id=? AND freigegeben=1", (ticket_id,)).fetchone()[0]
-    if freigegeben:
-        return "Es gibt bereits freigegebene Anfragen, keine automatische Neuzuordnung."
-    db.execute("DELETE FROM anfragen WHERE ticket_id=? AND freigegeben=0", (ticket_id,))
-    db.execute("UPDATE tickets SET firma_id=NULL WHERE id=?", (ticket_id,))
-    if t["status"] != "neu":
-        db.execute("UPDATE tickets SET status='neu' WHERE id=?", (ticket_id,))
-
-    if t["bereits_geloest"]:
-        hinweis = ("Als bereits gelöst gemeldet. Keine automatische Zuordnung. "
-                   "Bitte prüfen und ggf. auf erledigt setzen.")
-        db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
-        return hinweis
-
-    gew = t["gewerk"] or gewerk_von(t["kategorie"]) or gewerk_von(t["befund"])
-    if gew and gew != t["gewerk"]:
-        db.execute("UPDATE tickets SET gewerk=? WHERE id=?", (gew, ticket_id))
-    if not gew:
-        hinweis = "Gewerk nicht erkannt. Bitte Firma manuell zuweisen."
-        db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
-        return hinweis
-
-    tokens = ticket_bezirk(t["adresse"], t["bezirk"])
-    firmen = db.execute("SELECT * FROM firmen ORDER BY id").fetchall()
-    passend = [f for f in firmen if gewerk_von(f["gewerk"]) == gew]
+def waehle_stamm(firmen, gewerk, tokens, notfall):
+    """Dieselbe Auswahl wie die Ticket-Zuordnung. Gibt (firma oder None, Hinweise, passende Firmen) zurueck."""
+    passend = [f for f in firmen if gewerk_von(f["gewerk"]) == gewerk]
     stamm = [f for f in passend if f["stamm"]]
     hinweise = []
     gewaehlt = None
-    notfall = t["art"] == "notfall"
-
     if notfall:
         stufe1 = [f for f in stamm if f["notdienst"] and firma_deckt_bezirk(f, tokens)]
         stufe2 = [f for f in stamm if f["notdienst"]]
@@ -401,18 +405,90 @@ def zuordnen(db, ticket_id, base):
         stufe1 = [f for f in stamm if firma_deckt_bezirk(f, tokens)]
         if stufe1:
             gewaehlt = stufe1[0]
-
     if not gewaehlt:
         if not tokens:
             hinweise.append("Kein Bezirk bzw. keine PLZ erkannt.")
-        hinweise.append(f"Kein passender Stammhandwerker für {gew} gefunden. Bitte manuell zuweisen.")
+        hinweise.append(f"Kein passender Stammhandwerker für {gewerk} gefunden. Bitte manuell zuweisen.")
+    return gewaehlt, hinweise, passend
+
+
+def firma_aus_verknuepfung(db, match_token, contractor_id):
+    """Firma aus dem vorigen find-contractor-Aufruf. Token gewinnt vor der Nummer."""
+    token = _s(match_token, 80)
+    if token:
+        row = db.execute("SELECT firma_id FROM contractor_matches WHERE token=?", (token,)).fetchone()
+        if row:
+            db.execute("UPDATE contractor_matches SET verwendet=1 WHERE token=?", (token,))
+            return row["firma_id"]
+    if contractor_id in (None, ""):
+        return None
+    try:
+        cid = int(contractor_id)
+    except (TypeError, ValueError):
+        return None
+    if cid > 0 and db.execute("SELECT 1 FROM firmen WHERE id=?", (cid,)).fetchone():
+        return cid
+    return None
+
+
+def zuordnen(db, ticket_id, base, match_token="", contractor_id=None):
+    """Weist Firma zu und erzeugt ggf. Anfrage-Entwuerfe. Gibt Hinweistext zurueck."""
+    t = db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
+    if t["status"] == "erledigt":
+        return "Ticket ist erledigt, keine Zuordnung."
+    freigegeben = db.execute(
+        "SELECT COUNT(*) FROM anfragen WHERE ticket_id=? AND freigegeben=1", (ticket_id,)).fetchone()[0]
+    if freigegeben:
+        return "Es gibt bereits freigegebene Anfragen, keine automatische Neuzuordnung."
+    db.execute("DELETE FROM anfragen WHERE ticket_id=? AND freigegeben=0", (ticket_id,))
+    db.execute("UPDATE tickets SET firma_id=NULL, informiert=0 WHERE id=?", (ticket_id,))
+    if t["status"] != "neu":
+        db.execute("UPDATE tickets SET status='neu' WHERE id=?", (ticket_id,))
+
+    feste_id = firma_aus_verknuepfung(db, match_token, contractor_id)
+    if t["bereits_geloest"] and not feste_id:
+        hinweis = ("Als bereits gelöst gemeldet. Keine automatische Zuordnung. "
+                   "Bitte prüfen und ggf. auf erledigt setzen.")
+        db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
+        return hinweis
+
+    gew = t["gewerk"] or gewerk_von(t["kategorie"]) or gewerk_von(t["befund"])
+    if gew and gew != t["gewerk"]:
+        db.execute("UPDATE tickets SET gewerk=? WHERE id=?", (gew, ticket_id))
+    tokens = ticket_bezirk(t["adresse"], t["bezirk"])
+    firmen = db.execute("SELECT * FROM firmen ORDER BY id").fetchall()
+    hinweise = []
+    gewaehlt = None
+    informiert = 0
+    passend = []
+
+    if feste_id:
+        row = db.execute("SELECT * FROM firmen WHERE id=?", (feste_id,)).fetchone()
+        if row:
+            gewaehlt = row
+            informiert = 1
+        else:
+            hinweise.append("Die im Gespräch genannte Firma ist nicht mehr hinterlegt. Es wird neu zugeordnet.")
+    if not gewaehlt:
+        if not gew:
+            hinweis = "Gewerk nicht erkannt. Bitte Firma manuell zuweisen."
+            db.execute("UPDATE tickets SET hinweis=? WHERE id=?", (hinweis, ticket_id))
+            return hinweis
+        gewaehlt, extra, passend = waehle_stamm(firmen, gew, tokens, ist_notfall(t))
+        hinweise.extend(extra)
+    elif gew:
+        passend = [f for f in firmen if gewerk_von(f["gewerk"]) == gew]
 
     if gewaehlt:
-        db.execute("UPDATE tickets SET firma_id=? WHERE id=?", (gewaehlt["id"], ticket_id))
-        if t["art"] in ("notfall", "kleinreparatur"):
+        db.execute("UPDATE tickets SET firma_id=?, informiert=? WHERE id=?",
+                   (gewaehlt["id"], informiert, ticket_id))
+        if t["art"] in ("notfall", "kleinreparatur") and not t["bereits_geloest"]:
             db.execute("UPDATE tickets SET status='Firma beauftragt' WHERE id=?", (ticket_id,))
 
-    if t["art"] == "groessere_arbeit":
+    if t["bereits_geloest"] and informiert:
+        hinweise.insert(0, "Als bereits gelöst gemeldet. Die im Gespräch genannte Firma ist vermerkt.")
+
+    if t["art"] == "groessere_arbeit" and not t["bereits_geloest"]:
         t = db.execute("SELECT * FROM tickets WHERE id=?", (ticket_id,)).fetchone()
         kand = [f for f in passend if not gewaehlt or f["id"] != gewaehlt["id"]]
         kand.sort(key=lambda f: (not firma_deckt_bezirk(f, tokens), f["id"]))
@@ -443,7 +519,7 @@ def ticket_anlegen(db, c, base, erstellt=None):
          json.dumps(c["fotos"], ensure_ascii=False), 1 if c["bereits_geloest"] else 0,
          c["zusammenfassung"]))
     tid = cur.lastrowid
-    zuordnen(db, tid, base)
+    zuordnen(db, tid, base, c.get("match_token") or "", c.get("contractor_id"))
     return tid
 
 
@@ -453,12 +529,19 @@ def beispieldaten(db):
     if db.execute("SELECT COUNT(*) FROM firmen").fetchone()[0] or \
        db.execute("SELECT COUNT(*) FROM tickets").fetchone()[0]:
         return
+    # Stammhandwerker über mehrere Bezirke, ein Teil mit Notdienst.
+    # Im 10. Bezirk liegt Rohrfix (ohne Notdienst) vor Kovacs (mit Notdienst):
+    # ein Notfall nimmt Kovacs, eine normale Kleinreparatur Rohrfix.
     firmen = [
-        ("Haustechnik Berger GmbH", "Sanitär", "+43 1 555 01 10", "office@berger-haustechnik.example", "1020, 1030, 1040", 1, 1),
-        ("Elektro Novak e.U.", "Elektro", "+43 1 555 02 20", "service@novak-elektro.example", "1020, 1030, 1100", 1, 1),
-        ("Installationen Gruber KG", "Sanitär", "+43 1 555 03 30", "angebote@gruber-installationen.example", "1020, 1030, 1110", 0, 0),
-        ("Wärme und Wasser Hofer", "Heizung", "+43 1 555 04 40", "anfrage@hofer-waerme.example", "alle", 1, 0),
-        ("Elektrotechnik Maier GmbH", "Elektro", "+43 1 555 05 50", "kontakt@maier-elektrotechnik.example", "1030, 1100, 1110", 0, 0),
+        ("Haustechnik Berger GmbH", "Sanitär", "+43 1 715 11 20", "office@berger-haustechnik.example", "1020, 1030, 1040", 1, 1),
+        ("Elektro Novak e.U.", "Elektro", "+43 1 715 22 30", "service@novak-elektro.example", "1020, 1030, 1100", 1, 1),
+        ("Installationen Gruber KG", "Sanitär", "+43 1 715 33 40", "angebote@gruber-installationen.example", "1020, 1030, 1110", 0, 0),
+        ("Wärme und Wasser Hofer", "Heizung", "+43 1 715 44 50", "anfrage@hofer-waerme.example", "alle", 1, 0),
+        ("Elektrotechnik Maier GmbH", "Elektro", "+43 1 715 55 60", "kontakt@maier-elektrotechnik.example", "1030, 1100, 1110", 0, 0),
+        ("Tischlerei Leitner GmbH", "Tischler", "+43 1 715 66 70", "office@tischlerei-leitner.example", "1010, 1040, 1060, 1070, 1100", 1, 1),
+        ("Glaserei Sommer", "Glaser", "+43 1 715 77 80", "werkstatt@glaserei-sommer.example", "1050, 1060, 1070, 1100", 1, 1),
+        ("Rohrfix Zehn GmbH", "Sanitär", "+43 1 715 99 01", "buero@rohrfix-zehn.example", "1100", 0, 1),
+        ("Sanitär Kovacs GmbH", "Sanitär", "+43 1 715 88 90", "notdienst@sanitaer-kovacs.example", "1100, 1110, 1120", 1, 1),
     ]
     db.executemany("INSERT INTO firmen (name, gewerk, telefon, email, bezirke, notdienst, stamm) VALUES (?,?,?,?,?,?,?)", firmen)
 
@@ -636,7 +719,9 @@ def seite_ticket(h, db, tid):
         for i, u in enumerate(fotos)) or '<p class="klein">Keine Fotos.</p>'
 
     if t["firma_id"]:
-        firma_block = (f"<p><strong>{esc(t['firma_name'])}</strong><br>Telefon {esc(t['firma_tel']) or 'nicht hinterlegt'}"
+        marke = badge("informiert", "b-ok") if t["informiert"] else ""
+        firma_block = (f"<p><strong>{esc(t['firma_name'])}</strong> {marke}"
+                       f"<br>Telefon {esc(t['firma_tel']) or 'nicht hinterlegt'}"
                        f"<br>E-Mail {esc(t['firma_mail']) or 'nicht hinterlegt'}</p>")
     else:
         firma_block = '<p class="klein">Noch keine Firma zugewiesen.</p>'
@@ -727,9 +812,9 @@ def post_ticket_firma(h, db, tid):
         if fid:
             if not db.execute("SELECT 1 FROM firmen WHERE id=?", (fid,)).fetchone():
                 return h.nicht_gefunden()
-            db.execute("UPDATE tickets SET firma_id=? WHERE id=?", (fid, tid))
+            db.execute("UPDATE tickets SET firma_id=?, informiert=0 WHERE id=?", (fid, tid))
         else:
-            db.execute("UPDATE tickets SET firma_id=NULL WHERE id=?", (tid,))
+            db.execute("UPDATE tickets SET firma_id=NULL, informiert=0 WHERE id=?", (tid,))
     h.redirect(f"/ticket/{tid}", "Firma gespeichert. Der Status wurde nicht verändert.")
 
 
@@ -1040,21 +1125,96 @@ def post_import(h, db):
 
 # ---------------------------------------------------------------- API
 
-def api_ticket_anlegen(h, db):
-    if API_KEY:
-        gesendet = h.headers.get("X-API-Key", "")
-        if not gesendet:
-            auth = h.headers.get("Authorization", "")
-            gesendet = auth[7:] if auth.lower().startswith("bearer ") else ""
-        if not hmac.compare_digest(gesendet, API_KEY):
-            return h.json({"fehler": ["API-Schlüssel fehlt oder falsch (Header X-API-Key oder Authorization: Bearer)."]}, 401)
+def api_schluessel_ok(h):
+    """Leerer Schlüssel: lokal offen, auf der veröffentlichten App geschlossen."""
+    if not API_KEY:
+        return not os.environ.get("CURSOR_APP_ID", "").strip()
+    gesendet = h.headers.get("X-API-Key", "")
+    if not gesendet:
+        auth = h.headers.get("Authorization", "")
+        gesendet = auth[7:] if auth.lower().startswith("bearer ") else ""
+    return hmac.compare_digest(gesendet, API_KEY)
+
+
+def api_json_body(h):
+    if not api_schluessel_ok(h):
+        return None, [{"fehler": "auth"}]
     laenge = int(h.headers.get("Content-Length") or 0)
     if laenge > 1024 * 1024:
-        return h.json({"fehler": ["Body zu groß (max. 1 MB)."]}, 413)
+        return None, ["zu_gross"]
     try:
-        d = json.loads(h.body(1024 * 1024).decode("utf-8"))
+        return json.loads(h.body(1024 * 1024).decode("utf-8")), None
     except Exception:
+        return None, ["kein_json"]
+
+
+def api_auth_antwort(h, marker):
+    if marker == [{"fehler": "auth"}]:
+        return h.json({"fehler": ["API-Schlüssel fehlt oder falsch (Header X-API-Key oder Authorization: Bearer)."]}, 401)
+    if marker == ["zu_gross"]:
+        return h.json({"fehler": ["Body zu groß (max. 1 MB)."]}, 413)
+    if marker == ["kein_json"]:
         return h.json({"fehler": ["Body ist kein gültiges JSON."]}, 400)
+    return None
+
+
+def find_contractor(db, d):
+    """Stammhandwerker für den laufenden Anruf. Erfindet nie eine Firma."""
+    fehler = []
+    if not isinstance(d, dict):
+        return None, ["Der Body muss ein JSON-Objekt sein."]
+    adresse = _s(d.get("adresse"), 300)
+    kategorie = _s(d.get("kategorie"), 200)
+    if not adresse:
+        fehler.append("adresse fehlt.")
+    if not kategorie:
+        fehler.append("kategorie fehlt.")
+    if d.get("dringlichkeit") in (None, ""):
+        fehler.append("dringlichkeit fehlt.")
+        dring = None
+    else:
+        dring = dringlichkeit_von(d.get("dringlichkeit"))
+        if not dring:
+            fehler.append("dringlichkeit ungültig (erlaubt: Notfall, dringend, normal).")
+    art = art_von(d.get("art"))
+    if not art:
+        fehler.append("art fehlt oder ist ungültig (erlaubt: kleinreparatur, notfall, groessere_arbeit).")
+    if fehler:
+        return None, fehler
+    gew = gewerk_von(kategorie)
+    tokens = ticket_bezirk(adresse, _s(d.get("bezirk"), 100))
+    bezirk_text = ", ".join(sorted(tokens, key=int)) if tokens else ""
+    if not gew:
+        return {"found": False, "gewerk": None, "bezirk": bezirk_text, "satz": KEIN_GEWERK}, []
+    firmen = db.execute("SELECT * FROM firmen ORDER BY id").fetchall()
+    gewaehlt, hinweise, _ = waehle_stamm(firmen, gew, tokens, art == "notfall" or dring == "Notfall")
+    if not gewaehlt:
+        return {"found": False, "gewerk": gew, "bezirk": bezirk_text, "satz": KEIN_STAMM}, []
+    token = secrets.token_urlsafe(18)
+    db.execute("INSERT INTO contractor_matches (token, firma_id, erstellt) VALUES (?,?,?)",
+               (token, gewaehlt["id"], jetzt()))
+    satz = reaktionszeit_satz(dring, gewaehlt["name"])
+    out = {
+        "found": True,
+        "contractor_id": gewaehlt["id"],
+        "match_token": token,
+        "name": gewaehlt["name"],
+        "telefon": gewaehlt["telefon"],
+        "notdienst": bool(gewaehlt["notdienst"]),
+        "gewerk": gew,
+        "bezirk": bezirk_text,
+        "reaktionszeit": satz,
+        "satz": satz,
+    }
+    if hinweise:
+        out["hinweis"] = " ".join(hinweise)
+    return out, []
+
+
+def api_ticket_anlegen(h, db):
+    d, marker = api_json_body(h)
+    if marker:
+        return api_auth_antwort(h, marker)
     c, fehler = validiere_ticket(d)
     if fehler:
         return h.json({"fehler": fehler}, 422)
@@ -1064,8 +1224,19 @@ def api_ticket_anlegen(h, db):
                    "WHERE t.id=?", (tid,)).fetchone()
     n = db.execute("SELECT COUNT(*) FROM anfragen WHERE ticket_id=?", (tid,)).fetchone()[0]
     h.json({"id": tid, "status": t["status"], "zugewiesene_firma": t["firma_name"],
-            "anfrage_entwuerfe": n, "hinweis": t["hinweis"],
+            "informiert": bool(t["informiert"]), "anfrage_entwuerfe": n, "hinweis": t["hinweis"],
             "statusseite": f"{h.base()}/status/{t['token']}"}, 201)
+
+
+def api_find_contractor(h, db):
+    d, marker = api_json_body(h)
+    if marker:
+        return api_auth_antwort(h, marker)
+    with db:
+        out, fehler = find_contractor(db, d)
+    if fehler:
+        return h.json({"fehler": fehler}, 422)
+    h.json(out, 200)
 
 
 # ---------------------------------------------------------------- Server
@@ -1091,6 +1262,7 @@ for _m, _p, _f in [
     ("POST", r"/firmen/(\d+)", post_firma_bearbeiten),
     ("POST", r"/firmen/(\d+)/stamm", post_firma_stamm),
     ("POST", r"/api/tickets", api_ticket_anlegen),
+    ("POST", r"/api/find-contractor", api_find_contractor),
 ]:
     ROUTES.append((_m, re.compile(_p), _f))
 
@@ -1170,8 +1342,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.statisch(path[len("/static/"):], STATIC_DIR)
         if method == "GET" and path.startswith("/demo/"):
             return self.statisch(path[len("/demo/"):], DEMO_DIR)
-        oeffentlich = path == "/api/tickets" or path.startswith("/status/")
-        if DASHBOARD_PASSWORD and not oeffentlich and not self.passwort_ok():
+        oeffentlich = path in ("/api/tickets", "/api/find-contractor") or path.startswith("/status/")
+        if not oeffentlich and not self.passwort_ok():
             return self.senden("Anmeldung erforderlich", "text/plain; charset=utf-8", 401,
                                {"WWW-Authenticate": 'Basic realm="Hausverwaltung", charset="UTF-8"'})
         db = get_db()
@@ -1201,6 +1373,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def passwort_ok(self):
         import base64
+        if not DASHBOARD_PASSWORD:
+            # Lokal ohne Passwort nutzbar. Auf der veröffentlichten App bleibt das Büro zu.
+            return not os.environ.get("CURSOR_APP_ID", "").strip()
         auth = self.headers.get("Authorization", "")
         if not auth.lower().startswith("basic "):
             return False
@@ -1220,10 +1395,24 @@ class Handler(BaseHTTPRequestHandler):
             self.senden(f.read(), MIME[ext], extra={"Cache-Control": "no-cache"})
 
 
+def migriere(db):
+    """Bestehende SQLite-Dateien um die Spalten der find-contractor-Verknüpfung ergänzen."""
+    cols = {r[1] for r in db.execute("PRAGMA table_info(tickets)")}
+    if "informiert" not in cols:
+        db.execute("ALTER TABLE tickets ADD COLUMN informiert INTEGER NOT NULL DEFAULT 0")
+    db.execute("""CREATE TABLE IF NOT EXISTS contractor_matches (
+      token TEXT PRIMARY KEY,
+      firma_id INTEGER NOT NULL REFERENCES firmen(id),
+      erstellt TEXT NOT NULL,
+      verwendet INTEGER NOT NULL DEFAULT 0
+    )""")
+
+
 def init_db(seed=True):
     db = get_db()
     with db:
         db.executescript(SCHEMA)
+        migriere(db)
         if seed:
             beispieldaten(db)
     db.close()
