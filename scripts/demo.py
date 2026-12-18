@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Schickt drei Beispieltickets an POST /api/tickets, im Format des Mazed-Tools.
+"""Simuliert drei Mazed-Anrufe: erst find-contractor, dann create_ticket.
 
-    python3 scripts/demo.py                       # gegen APP_URL aus .env (Standard http://localhost:8000)
-    python3 scripts/demo.py --url https://meine-app.onrender.com
+    python3 scripts/demo.py
+    python3 scripts/demo.py --url https://ticketdesk.example
 
 Voraussetzung: Die App laeuft und es gibt Firmen (lokal mit Beispieldaten automatisch).
 Fotos liegen in demo/ und werden von der App unter /demo/<datei> ausgeliefert.
@@ -66,6 +66,26 @@ def demo_tickets(url):
     ]
 
 
+def firma_nennen(url, headers, ticket):
+    """Wie der Agent mitten im Call: erst die Firma, dann das Ticket."""
+    frage = {"kategorie": ticket["kategorie"], "adresse": ticket["adresse"],
+             "dringlichkeit": ticket["dringlichkeit"], "art": ticket["art"]}
+    status, antwort = http_json("POST", f"{url}/api/find-contractor", frage, headers, timeout=30)
+    if status != 200 or not isinstance(antwort, dict):
+        print(f"FEHLER find-contractor {ticket['kategorie']}: HTTP {status} {antwort}", file=sys.stderr)
+        return ticket, False
+    if antwort.get("found"):
+        print(f"FIND {ticket['kategorie']}: {antwort['name']}, {antwort.get('telefon') or 'ohne Telefon'}"
+              f", Notdienst {'ja' if antwort.get('notdienst') else 'nein'}")
+        print(f"     {antwort.get('satz') or antwort.get('reaktionszeit')}")
+        ticket = dict(ticket)
+        ticket["match_token"] = antwort.get("match_token")
+        ticket["contractor_id"] = antwort.get("contractor_id")
+    else:
+        print(f"FIND {ticket['kategorie']}: keine Firma. {antwort.get('satz')}")
+    return ticket, True
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default=os.environ.get("APP_URL", "http://localhost:8000"))
@@ -74,6 +94,11 @@ def main():
     headers = {"X-API-Key": key} if key else {}
     fehler = 0
     for t in demo_tickets(url):
+        t, ok = firma_nennen(url, headers, t)
+        if not ok:
+            fehler += 1
+            continue
+        print(f"     find-contractor vor create_ticket ({t['kategorie']})")
         status, antwort = http_json("POST", f"{url}/api/tickets", t, headers, timeout=30)
         if status == 201:
             print(f"OK   {t['kategorie']} / {t['art']}: Ticket {antwort['id']}, Status '{antwort['status']}', "
