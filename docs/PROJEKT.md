@@ -209,3 +209,8 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - Im Schema sind Pflicht: adresse, kategorie, dringlichkeit, art, befund, bereits_geloest, zusammenfassung_deutsch. Die API selbst verlangt nur adresse und art. Ein Test stellt sicher, dass alle Enum-Werte des Schemas von der API verstanden werden.
 - Bekannt: Der Prompt sagt dem Agenten nichts über Datenschutz-Zustimmung zu Beginn des Calls (siehe Abschnitt 10). Das wurde nicht geändert, weil der Wortlaut von Nico und Mateo stammt.
 
+18.12.2026, Sicherheitsprüfung (Grok Build, ganzer Git-Verlauf, alle 4 Commits auf main):
+- Kein echter API-Key im Code oder in der Historie (Mazed, Apify, Olostep, xAI, OpenAI, Anthropic, GitHub, AWS). Nichts muss bei einem Anbieter rotiert werden.
+- Einziger Treffer: das Test-Passwort `test…` in `tests/test_api.py` (Commit `2f75b88` und Folgecommits). Das ist eine Attrappe für den automatischen Test, kein Zugang zu einem Dienst.
+- `.env` steht in `.gitignore`, `.env.example` hat leere Platzhalter für `TICKET_API_KEY`, `DASHBOARD_PASSWORD`, `APIFY_TOKEN`, `OLOSTEP_API_KEY`, `MAZED_API_KEY`. `scripts/check-secrets.py` ist grün. gitleaks und trufflehog sind auf dieser Maschine nicht installiert; geprüft wurde jeder Dateiinhalt jedes Commits mit denselben Mustern.
+
