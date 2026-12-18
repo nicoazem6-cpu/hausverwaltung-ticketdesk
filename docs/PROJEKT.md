@@ -49,7 +49,8 @@ Offen: Sicherstellen, dass die Daten in unserer eigenen App landen und nicht nur
 
 Mieter (QR-Code im Stiegenhaus oder Link per SMS)
 -> Mazed-Videoagent (Prompt + Wissensbasis mit Fehlercodes)
--> Tool create_ticket (Webhook an POST /api/tickets unserer App)
+-> Tool find_contractor während des Calls (POST /api/find-contractor), der Agent sagt Name und Rückmeldung
+-> Tool create_ticket (Webhook an POST /api/tickets unserer App, mit match_token aus find_contractor)
 -> App: Ticket speichern, Firma zuordnen, ggf. Anfrage-Mail für zwei weitere Firmen erzeugen
 -> Dashboard der Hausverwaltung + Statusseite für den Mieter
 
@@ -57,6 +58,8 @@ Apify: Google Maps Scraper für Handwerker in Wien ("Installateur Wien", "Elektr
 Olostep: Fehlercode-Seiten von Vaillant, Viessmann, Junkers auslesen, als Wissensbasis für Mazed.
 
 ## 6. Aktueller Stand
+
+Stand 18.12.2026, Nachmittag: `POST /api/find-contractor` ist eingebaut, das Demo-Skript ruft es vor jedem Ticket auf, die Ticketseite zeigt „informiert“. Der Betrieb im Internet läuft über Grok Build (Postgres, feste Adresse), nicht über Render. Beispielfirmen inklusive Tischler, Glaser und Notdienst im 10. Bezirk werden beim Start angelegt. Echte Apify- und Olostep-Läufe gab es nicht, weil hier kein Key liegt.
 
 Stand 18.12.2026, 13:50: Die App ist gebaut und getestet (30 Tests). Repo-Einrichtung ist gebaut: `.env.example`, Skripte (`scripts/import-firms.py`, `build-knowledge.py`, `demo.py`, `check-secrets.py`), Demo-Fotos, Tests, englische README, `render.yaml` für den Betrieb im Internet. Noch NICHT erledigt: Deployment (Nico muss Render einrichten), neues Abgabe-Repo (der GitHub-Zugriff von Claude Code wurde um 13:25 von Nico pausiert), `mazed/agent-prompt.md` und `mazed/tool-create-ticket.json` (Inhalt aus 9.1 und 9.2 steht in diesem Dokument), echte Apify- und Olostep-Läufe (nur gegen Fake-Server getestet, noch kein Key eingesetzt).
 
@@ -229,4 +232,10 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - `mazed/tool-find-contractor.json` neu. `mazed/tool-create-ticket.json` um die beiden optionalen Felder ergänzt. Die Webhook-Adresse ist noch der Platzhalter `<APP-ADRESSE>`, der Schlüssel steht nicht in der Datei.
 - `scripts/demo.py` ruft bei allen drei Beispielen zuerst find-contractor auf, dann create_ticket.
 - Junkers-Quelle in `mazed/knowledge-sources.txt`: die Fehlercode-Suche von Bosch Home Comfort (Junkers gehört zu Bosch). Ein echter Olostep- oder Apify-Lauf ist nicht gelaufen, weil auf dieser Maschine kein Key liegt. Die Tests bleiben gegen den lokalen Fake-Server.
+
+18.12.2026, Veröffentlichung (Grok Build, nicht Render):
+- Die App wird über Grok Build veröffentlicht. `cursor-app.json` verlangt Postgres, damit Tickets einen Neustart überleben. SQLite bleibt nur für `python3 app.py` auf dem eigenen Rechner.
+- Der Host startet eine Node-App. `src/lib/server.js` bildet die bestehende Bedienung ab (Dashboard, Firmen, beide Schnittstellen, Mieterseite). Die Python-Datei bleibt die Fassung für den lokalen Start und die Tests.
+- Beispiel-Stammhandwerker stehen in `migrations/002_seed_firms.sql`: Sanitär, Elektro, Tischler, Glaser, mehrere Bezirke, Notdienst darunter. Im 10. Bezirk nimmt ein Notfall Sanitär Kovacs, eine normale Reparatur Rohrfix.
+- `TICKET_API_KEY` und `DASHBOARD_PASSWORD` stehen nicht im Repo. Sie werden über die Secrets-Karte erzeugt. Die Mieterseite bleibt am Geheimlink offen.
 

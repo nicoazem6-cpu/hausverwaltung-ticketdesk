@@ -31,3 +31,11 @@ Einziger Muster-Treffer: das Wort `API_KEY` mit dem Testwert `test…` in `tests
 **Gebaut:** Prompt und beide Tool-Dateien liegen in `mazed/`. Das Demo-Skript macht pro Beispiel erst find-contractor, dann das Ticket. Die Junkers-Zeile zeigt auf die Fehlercode-Suche von Bosch Home Comfort. Apify und Olostep wurden nicht echt aufgerufen: in der Umgebung gibt es keinen `APIFY_TOKEN` und keinen `OLOSTEP_API_KEY`. Die vorhandenen Tests gegen einen lokalen Ersatz-Server laufen weiter und sind grün (48 Tests).
 
 **Dateien:** `mazed/agent-prompt.md`, `mazed/tool-find-contractor.json`, `mazed/tool-create-ticket.json`, `mazed/knowledge-sources.txt`, `mazed/README.md`, `scripts/demo.py`, `tests/test_mazed_dateien.py`, `tests/test_import_und_skripte.py`, `tests/test_find_contractor.py`, `docs/PROJEKT.md`.
+
+## Schritt 2 — Feste Adresse im Internet
+
+**Gefragt:** Die App dauerhaft erreichbar machen, ohne Render und ohne Kosten. Die Adresse soll nach einem Neustart dieselbe bleiben. Die Datenbank soll ihre Tickets behalten. Der API-Schlüssel und das Dashboard-Passwort bleiben. Ein paar echte Beispiel-Stammhandwerker sollen schon drin sein.
+
+**Gebaut:** Grok Build veröffentlicht die App. SQLite auf der Festplatte würde bei einem Neustart leer sein, deshalb liegt eine Postgres-Datenbank in `cursor-app.json` und `migrations/`. Die bestehende Python-App (`python3 app.py`) bleibt für den Rechner und für die Tests. Dieselbe Bedienung läuft für die Veröffentlichung als Next.js-Server (`src/lib/server.js`), weil der Host so eine App startet. Firmen (Sanitär, Elektro, Tischler, Glaser, mehrere Bezirke, ein Teil mit Notdienst) kommen aus der Migration. Beispieltickets legt der erste Aufruf an. API-Schlüssel und Dashboard-Passwort kommen aus der Secrets-Karte, nicht aus dem Code. Lokal bleibt beides leer und das Büro offen. Auf der veröffentlichten App ist das Büro zu, solange das Passwort fehlt, und die Schnittstelle lehnt Anrufe ohne Schlüssel ab. Die Mieterseite bleibt über den Geheimlink offen.
+
+**Dateien:** `cursor-app.json`, `migrations/`, `package.json`, `next.config.js`, `src/`, `scripts/migrate.mjs`, `scripts/copy-public.mjs`, `.gitignore`, `README.md`, `docs/DEPLOY-RENDER.md`, `docs/PROJEKT.md`.
