@@ -9,7 +9,11 @@ Preise: 1. Platz (bestes KI-Agenten-Projekt) 1.500 €. Mazed Challenge (bestes 
 
 Unser Ziel: 1. Platz und Mazed Challenge.
 
-Abgabe: Ein GitHub-Repo. Kein Pitch, keine Demo. Bewertet wird, ob der Bot funktioniert, wahrscheinlich automatisch durch eine KI. Konsequenz: Alles, was zählt, muss im Repo stehen und dort beweisbar sein.
+Abgabe (korrigiert 18.12.2026 nach Mail der Veranstalter, ersetzt die frühere Annahme "kein Pitch, keine Demo"): Einreichung auf https://cursoraustria.com/submit, Login mit GitHub, ein Projekt pro Team, Frist heute 18:00. Das Repo muss ÖFFENTLICH sein. Pflicht: entweder ein Pitch-Video bis 2 Minuten ODER eine live funktionierende Demo. Dazu ein paar Fragen, auch dazu, wie das Projekt mit Grok Build gebaut wurde. Nur die Gewinner pitchen live. Pro Challenge gibt es eine Bewertungsrunde, dann pitchen die Finalisten.
+
+Bewertung, je Kriterium 1 bis 10: Agent capability 30 %, Usefulness und Impact 25 %, Use of Grok Build 15 %, Creativity 15 %, Demo und Pitch 15 %.
+
+Ehrlicher Hinweis: Diese App wurde mit Claude Code gebaut, nicht mit Grok Build. Die Fragen dazu müssen wahrheitsgemäß beantwortet werden.
 
 Verfügbare Tools (API-Keys und MCP-Zugänge vom Hackathon): Mazed, Apify, Olostep, Grok Build, T3 Code, Claude Code.
 
@@ -195,4 +199,8 @@ Entscheidung um 12:39: Schadensmeldung per Video für Hausverwaltungen, weil der
 - Neues Abgabe-Repo: `nicoazem6-cpu/hausverwaltung-ticketdesk` (privat, Branch main). Das alte Repo `made-by-flwrd` ist nicht mehr maßgeblich.
 - Hosting: Render, Region Frankfurt (EU, wegen Mieterdaten), bezahlter Tarif mit Disk für SQLite. Anleitung in `docs/DEPLOY-RENDER.md`. Das Deployment ist noch nicht durchgeführt.
 - Online sind die Beispieldaten abgeschaltet (`SEED_DEMO=0`). Firmen müssen von Hand oder per CSV angelegt werden, sonst bleiben Tickets ohne Zuordnung.
+
+18.12.2026, Entscheidung zum Hosting:
+- Nico will nichts zahlen. Render (bezahlt) ist daher vorerst nicht im Einsatz. Die App wird lokal gestartet und per kostenlosem Tunnel (z. B. Cloudflare Quick Tunnel) für Mazed erreichbar gemacht. Nachteil: Die Adresse ändert sich bei jedem Neustart des Tunnels, der Rechner muss laufen. Details im Chat vom 18.12., Abschnitt "Ohne Render".
+- Offen: Repo auf öffentlich stellen, Pitch-Video (max. 2 Minuten) oder Live-Demo festlegen, Dateien `mazed/agent-prompt.md` und `mazed/tool-create-ticket.json` anlegen.
 
